@@ -54,6 +54,11 @@ pub fn run() {
         }
     }
     tauri::Builder::default()
+        // Must come first. Two copies would refresh the same logins and overwrite each other,
+        // so a second start only brings the first window back.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            commands::open_main_window(app.clone());
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
