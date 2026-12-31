@@ -313,3 +313,29 @@ mod startup_tests {
         assert_eq!(legacy, load_app_settings().unwrap());
     }
 }
+
+/// Copy logins without leaving them in Windows clipboard history or its cloud sync.
+/// Returns false where that is not supported, so the page copies the usual way.
+#[tauri::command]
+pub async fn copy_private_text(text: String) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        use arboard::SetExtWindows;
+        arboard::Clipboard::new()
+            .and_then(|mut clipboard| {
+                clipboard
+                    .set()
+                    .exclude_from_monitoring()
+                    .exclude_from_cloud()
+                    .exclude_from_history()
+                    .text(text)
+            })
+            .map_err(|error| error.to_string())?;
+        Ok(true)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = text;
+        Ok(false)
+    }
+}

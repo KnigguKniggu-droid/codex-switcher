@@ -37,6 +37,7 @@ export function BackupDialog({ action, onSubmit, onClose }: Props) {
     const fields = new FormData(form);
     const passphrase = String(fields.get("passphrase"));
     if (exporting && !passphrase.trim()) return setError(t("A backup passphrase is required."));
+    if (exporting && passphrase.trim().length < 12) return setError(t("Use at least 12 characters. Anyone with the file can keep guessing."));
     if (exporting && passphrase !== fields.get("confirm")) return setError(t("Passphrases do not match."));
     form.reset();
     setBusy(true);

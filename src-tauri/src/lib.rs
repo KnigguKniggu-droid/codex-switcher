@@ -131,6 +131,7 @@ pub fn run() {
             rename_account,
             export_accounts_slim_text,
             import_accounts_slim_text,
+            commands::window::copy_private_text,
             export_accounts_full_encrypted_file,
             import_accounts_full_encrypted_file,
             // Masked accounts
