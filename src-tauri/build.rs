@@ -30,5 +30,12 @@ fn embed_languages() {
 
 fn main() {
     embed_languages();
+    // Test programs carry no manifest, so Windows gives them an old comctl32 without the
+    // dialogs Tauri links to, and they stop before the first test. Load it on first use instead.
+    let is = |key: &str, value: &str| env::var(key).is_ok_and(|found| found == value);
+    if is("CARGO_CFG_TARGET_ENV", "msvc") && is("PROFILE", "debug") {
+        println!("cargo:rustc-link-arg=/DELAYLOAD:comctl32.dll");
+        println!("cargo:rustc-link-arg=delayimp.lib");
+    }
     tauri_build::build()
 }

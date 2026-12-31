@@ -40,7 +40,9 @@ Both pictures show the same made-up accounts.
 
 These came from a review of the code and from tests that try to break switching. They were not tested as attacks on real accounts.
 
-**Known and still open:** Tauri 2.10.3 has a published advisory (GHSA-7gmj-67g7-phm9). We found no way to reach it here, and the update needs a check against the bundled `tray-icon` patch. Old v1 backup files use a password that is in the public source, so delete them.
+**Dependencies:** Tauri is on 2.12.7, past the published advisory GHSA-7gmj-67g7-phm9, and about 30 other packages were updated. A few packages still have notices without a compatible fix. They come in through other libraries, most of them for Linux or marked only as unmaintained. Old v1 backup files use a password that is in the public source, so delete them.
+
+**This is a personal project.** It does not update itself and may not get regular fixes. For everyday use with automatic updates, take the [original app](https://github.com/Lampese/codex-switcher).
 
 This copy does not look for official updates by itself, because they would replace these changes.
 

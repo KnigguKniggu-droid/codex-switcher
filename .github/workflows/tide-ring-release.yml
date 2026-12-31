@@ -37,4 +37,4 @@ jobs:
           mkdir out
           cp src-tauri/target/release/bundle/nsis/*.exe out/codex-switcher-tide-ring-setup.exe
           cd out && sha256sum *.exe > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "Tide Ring 1.0 for Windows" --notes "Draft"
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "Tide Ring ${GITHUB_REF_NAME#tide-ring-} for Windows" --notes "Draft"
