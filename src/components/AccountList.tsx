@@ -234,17 +234,21 @@ export function AccountList<T extends ListedAccount>({
     }
     return first;
   }, [accounts, activeAccount, best, canSwitch]);
-  // A click aimed at a button just before its account changed is dropped
-  const targets = `${otherAccounts.map((account) => account.id).join()}|${isSaidAbove ? suggestion?.id ?? "" : ""}`;
-  const changedAt = useRef(-Infinity);
-  const isShown = accounts.length > 0;
-  const wasShown = useRef(false);
+  // A click aimed at a button just before it changed to another account is dropped
+  const suggestedId = isSaidAbove ? suggestion?.id ?? "" : "";
+  const targets = [suggestedId, ...otherAccounts.map((account) => account.id)].join();
+  const before = useRef<string[]>([]);
+  const changed = useRef({ at: -Infinity, ids: [] as string[] });
   useLayoutEffect(() => {
-    if (wasShown.current) changedAt.current = performance.now();
-    wasShown.current = isShown;
-  }, [targets, isShown]);
+    const now = targets.split(",");
+    // Only places that already offered someone else count, not ones that were empty
+    const ids = now.filter((id, place) => before.current[place] && before.current[place] !== id);
+    if (ids.length > 0) changed.current = { at: performance.now(), ids };
+    before.current = now;
+  }, [targets]);
   const dropStaleClick = (event: ReactMouseEvent) => {
-    if (performance.now() - changedAt.current > 500 || !(event.target as Element).closest("[data-go]")) return;
+    const id = (event.target as Element).closest<HTMLElement>("[data-go]")?.dataset.go;
+    if (!id || performance.now() - changed.current.at > 500 || !changed.current.ids.includes(id)) return;
     event.preventDefault();
     event.stopPropagation();
   };
