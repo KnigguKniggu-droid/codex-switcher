@@ -958,6 +958,66 @@ fn read_resume_result(
     Ok(matched.then_some(Ok(())))
 }
 
+/// How many recent chats have started a task without finishing it, including
+/// ones waiting for an approval. A one-click switch must not close those.
+#[tauri::command]
+pub async fn count_unfinished_codex_tasks() -> Result<usize, String> {
+    let home = crate::auth::get_codex_home().map_err(|e| e.to_string())?;
+    tokio::task::spawn_blocking(move || {
+        let mut rollouts = Vec::new();
+        collect_recent_rollouts(&home.join("sessions"), &SystemTime::now(), &mut rollouts);
+        rollouts
+            .iter()
+            .filter(|(_, path)| has_unfinished_task(path) && is_open_somewhere(path))
+            .count()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// A crashed or killed chat never writes an end marker, but nothing holds its log open.
+fn is_open_somewhere(path: &Path) -> bool {
+    #[cfg(windows)]
+    return super::running_recovery::windows_rollout_owners(path)
+        .map_or(true, |owners| !owners.is_empty());
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        true
+    }
+}
+
+/// Search backwards for the newest task marker. Anything unreadable counts as unfinished.
+fn has_unfinished_task(path: &Path) -> bool {
+    const CHUNK: u64 = 1024 * 1024;
+    const OVERLAP: u64 = 64;
+    let find = |tail: &[u8], marker: &str| {
+        let marker = marker.as_bytes();
+        tail.windows(marker.len()).rposition(|part| part == marker)
+    };
+    let scan = || -> std::io::Result<bool> {
+        let mut file = fs::File::open(path)?;
+        let mut end = file.metadata()?.len();
+        while end > 0 {
+            let start = end.saturating_sub(CHUNK);
+            file.seek(SeekFrom::Start(start))?;
+            let mut tail = Vec::new();
+            (&mut file)
+                .take(end - start + if start + CHUNK == end { OVERLAP } else { 0 })
+                .read_to_end(&mut tail)?;
+            let started = find(&tail, "\"payload\":{\"type\":\"task_started\"");
+            let ended = find(&tail, "\"payload\":{\"type\":\"task_complete\"")
+                .max(find(&tail, "\"payload\":{\"type\":\"turn_aborted\""));
+            if started.is_some() || ended.is_some() {
+                return Ok(started > ended);
+            }
+            end = start;
+        }
+        Ok(false)
+    };
+    scan().unwrap_or(true)
+}
+
 #[cfg(test)]
 fn find_quota_stopped_sessions() -> Vec<StoppedSession> {
     find_recoverable_sessions(&std::collections::HashSet::new())
@@ -1215,6 +1275,38 @@ fn is_usage_limit_error(error: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn unfinished_tasks_block_a_one_click_switch() {
+        use super::has_unfinished_task;
+        use std::fs;
+        let path = std::env::temp_dir().join(format!("unfinished-{}.jsonl", uuid::Uuid::new_v4()));
+        let line = |kind: &str| format!("{{\"type\":\"event_msg\",\"payload\":{{\"type\":\"{kind}\"}}}}\n");
+        let filler = format!("{{\"text\":\"{}\"}}\n", "x".repeat(3 * 1024 * 1024));
+        for (events, unfinished) in [
+            (vec![], false),
+            (vec!["task_started"], true),
+            (vec!["task_started", "task_complete"], false),
+            (vec!["task_started", "turn_aborted"], false),
+            (vec!["task_started", "task_complete", "task_started"], true),
+            (vec!["task_started", "exec_approval_request"], true),
+        ] {
+            let log: String = events.iter().map(|kind| line(kind)).collect();
+            fs::write(&path, &log).unwrap();
+            assert_eq!(has_unfinished_task(&path), unfinished, "{events:?}");
+            fs::write(&path, log + &filler).unwrap();
+            assert_eq!(has_unfinished_task(&path), unfinished, "{events:?} far from the end");
+        }
+        #[cfg(windows)]
+        {
+            assert!(!super::is_open_somewhere(&path));
+            let held = fs::File::open(&path).unwrap();
+            assert!(super::is_open_somewhere(&path));
+            drop(held);
+        }
+        fs::remove_file(&path).unwrap();
+        assert!(has_unfinished_task(&path));
+    }
+
     #[test]
     fn checks_recent_rollouts_newest_first_before_selecting_candidates() {
         let _fixture = crate::auth::test_support::TestHome::new();
