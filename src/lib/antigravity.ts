@@ -87,3 +87,17 @@ export function antigravityUsage({ windows }: AntigravityQuota): UsageInfo {
     error: null,
   };
 }
+
+/** The models that share limits: "Gemini (5h)" and "Gemini (Weekly)" belong to "Gemini". */
+export const groupOf = (label: string) => label.replace(/ \([^()]*\)$/, "");
+
+export function quotaGroups({ windows }: AntigravityQuota): string[] {
+  return [...new Set(windows.map(({ label }) => groupOf(label)))];
+}
+
+/** The limits of one group. An unknown one, as before the first choice, means the first. */
+export function groupUsage(quota: AntigravityQuota, group: string | null): UsageInfo {
+  const groups = quotaGroups(quota);
+  const shown = group !== null && groups.includes(group) ? group : groups[0];
+  return antigravityUsage({ ...quota, windows: quota.windows.filter(({ label }) => groupOf(label) === shown) });
+}

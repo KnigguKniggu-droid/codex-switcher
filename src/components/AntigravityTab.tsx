@@ -1,18 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n";
 import { clockOptions, formatClock } from "../lib/clockFormat";
 import type { useAntigravity } from "../hooks/useAntigravity";
 import type { useCodexClosePreference } from "../hooks/useCodexClosePreference";
-import { antigravityUsage } from "../lib/antigravity";
+import { antigravityUsage, groupOf, groupUsage, quotaGroups } from "../lib/antigravity";
+import { limitWindows, remaining, tightestWindow, toneOf } from "../lib/usageTone";
 import { invokeBackend, openExternalUrl } from "../lib/platform";
 import { CloseAppDialog } from "./CloseAppDialog";
 import { Icon } from "./Icon";
 import { MaskIcon } from "./MaskIcon";
-import { UsageBar } from "./UsageBar";
+import { BigNumber, Reset, Track, windowLabel } from "./UsageBar";
 
 const INSTALL_URL = "https://antigravity.google/docs/getting-started";
 
 interface AntigravityTabProps {
+  toolbar: ReactNode;
+  /** The models whose limits the ring shows. */
+  group: string | null;
+  onShowGroup: (group: string | null) => void;
   antigravity: ReturnType<typeof useAntigravity>;
   isMasked: boolean;
   onToggleMask: () => void;
@@ -23,6 +28,9 @@ interface AntigravityTabProps {
 }
 
 export function AntigravityTab({
+  toolbar,
+  group,
+  onShowGroup,
   antigravity,
   isMasked,
   onToggleMask,
@@ -33,6 +41,14 @@ export function AntigravityTab({
 }: AntigravityTabProps) {
   const { isInstalled, checkInstalled, quota, auto, changeAuto, running, error, mayReadAlone } = antigravity;
   const { isAutoElsewhere, warmsPartner, readQuota, processInfo, checkProcesses } = antigravity;
+  const picked = useRef(group);
+  const hoverTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+  // Pointing at a group shows it in the ring, a click keeps it there
+  const point = (name: string | null) => {
+    window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => onShowGroup(name ?? picked.current), name ? 110 : 40);
+  };
   const [isClosing, setIsClosing] = useState(false);
   const [closeCheck, setCloseCheck] = useState<"running" | "done" | "failed">("running");
   const [closeError, setCloseError] = useState<string | null>(null);
@@ -108,7 +124,7 @@ export function AntigravityTab({
   if (isInstalled === null && !error) return closeDialog || null;
   if (isInstalled === false) {
     return (
-      <div className="flex min-h-[calc(var(--s)+9rem)] flex-col items-start justify-end">
+      <div className="mx-auto flex min-h-[calc(var(--s)+9rem)] max-w-6xl flex-col items-start justify-end px-4 pb-8 sm:px-6">
         {closeDialog}
         <h2 className="verdict mb-2">
           {t("Antigravity CLI is not installed")}
@@ -142,61 +158,91 @@ export function AntigravityTab({
     );
   }
 
+  const groups = quota ? quotaGroups(quota) : [];
+  const shown = group !== null && groups.includes(group) ? group : groups[0];
+  const tightest = quota ? tightestWindow(groupUsage(quota, group)) : null;
+  const left = tightest && remaining(tightest.used);
+  const tone = toneOf(left);
+  const verdict = left === null ? t("Usage not read yet")
+    : left < 1 ? t("Used up") : tone === "out" ? t("Almost out") : tone === "low" ? t("Running low") : t("Good to go");
+
   return (
-    <section className="max-w-3xl pb-6 pt-[calc(var(--s)*0.82)]">
+    <section className="pb-8">
       {closeDialog}
-      <div className="mb-3 flex min-w-0 items-center gap-2">
-        <h3
-          className={`min-w-0 flex-1 truncate text-xl font-semibold ${isMasked && quota?.email ? "select-none blur-sm" : ""}`}
-        >
-          {quota?.email ?? t("Account signed in to Antigravity")}
-        </h3>
-        {quota && (
+      <div className="hero">
+        <div className="hero-side left-4 top-2 sm:left-6">
+          <h3 className={`hero-name truncate ${isMasked && quota?.email ? "select-none blur-sm" : ""}`}>
+            {quota?.email?.split("@")[0] ?? "Antigravity"}
+          </h3>
+          <p className={`truncate text-sm text-white/90 ${isMasked && quota?.email ? "select-none blur-sm" : ""}`}>
+            {quota?.email ? `@${quota.email.split("@")[1] ?? ""}` : t("Account signed in to Antigravity")}
+          </p>
+        </div>
+        <div className="right-3 top-1.5 flex items-center gap-1 sm:right-5">
+          {toolbar}
+          {quota?.email && (
+            <button onClick={onToggleMask} className="btn btn-icon btn-field" title={isMasked ? t("Show info") : t("Hide info")}>
+              <MaskIcon masked={isMasked} />
+            </button>
+          )}
+        </div>
+        {quota && groups.map((name, index) => (
           <button
-            onClick={readQuota}
-            disabled={running !== null}
-            className="btn btn-icon btn-quiet"
-            title={t("Refresh usage")}
+            key={name}
+            type="button"
+            aria-pressed={name === shown}
+            onPointerEnter={(event) => { if (event.pointerType === "mouse") point(name); }}
+            onPointerLeave={() => point(null)}
+            onClick={() => {
+              window.clearTimeout(hoverTimer.current);
+              picked.current = name;
+              onShowGroup(name);
+            }}
+            className={`hero-side hero-meters quota-group text-left ${index % 2 ? "right-4 sm:right-6" : "left-4 sm:left-6"}`}
           >
-            <Icon name="refresh" className={`size-4.5 ${running === "quota" ? "animate-spin" : ""}`} />
+            {limitWindows(antigravityUsage(quota)).filter((limit) => groupOf(limit.name ?? "") === name).map((limit) => (
+              <span key={limit.id} className="block">
+                <span className="block truncate font-semibold">{windowLabel(limit)}</span>
+                <span className="block whitespace-nowrap"><span className="num quota-num font-bold leading-none">{remaining(limit.used).toFixed(0)}%</span> {t("left")}</span>
+                <Track limit={limit} onField />
+                <span className="quota-reset mt-1 block text-xs text-white/90"><Reset limit={limit} isShort /></span>
+              </span>
+            ))}
           </button>
+        ))}
+        {tightest && left !== null && (
+          <div className="hero-center">
+            <BigNumber value={left} />
+            <p className="mt-3 text-sm font-medium">
+              {tightest.minutes === 300 ? t("left right now") : t("left for this week")}
+              <span className="block font-semibold">{shown}</span>
+            </p>
+          </div>
         )}
-        {quota?.email && (
-          <button
-            onClick={onToggleMask}
-            className="btn btn-icon btn-quiet"
-            title={isMasked ? t("Show info") : t("Hide info")}
-          >
-            <MaskIcon masked={isMasked} />
-          </button>
-        )}
+        <div className="hero-say flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+          <div className="min-w-0">
+            <p className="verdict">{verdict}</p>
+            {error && <p role="alert" className="mt-1.5 max-w-xl text-pretty">{error}</p>}
+            {quota && (
+              <p className="mt-1.5 flex items-center gap-1 text-sm">
+                {t("Last updated: {0}", formatClock(new Date(quota.read_at * 1000)))}
+                <button onClick={readQuota} disabled={running !== null} className="btn btn-icon btn-field" title={t("Refresh usage")}>
+                  <Icon name="refresh" className={`size-4.5 ${running === "quota" ? "animate-spin" : ""}`} />
+                </button>
+              </p>
+            )}
+          </div>
+          {!quota && (
+            <button onClick={readQuota} disabled={running !== null} className="btn btn-white min-h-12 px-7 text-base">
+              {running === "quota" ? t("Reading...") : t("Read usage")}
+            </button>
+          )}
+        </div>
       </div>
 
-      {quota && (
-        <div className="mb-3">
-          <UsageBar isProvider usage={antigravityUsage(quota)} />
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="mt-3 text-sm text-white">
-          {error}
-        </p>
-      )}
-
-      <p className="mb-3 text-xs text-gray-200">
-        {quota ? t("Last updated: {0}", formatClock(new Date(quota.read_at * 1000))) : t("Usage not read yet")}
-      </p>
-
-      <div className="mt-3 flex gap-2">
-        {quota ? null : (
-          <button
-            onClick={readQuota}
-            disabled={running !== null}
-            className="btn btn-solid min-h-12 px-6 text-base"
-          >
-            {running === "quota" ? t("Reading...") : t("Read usage")}
-          </button>
-        )}
+      <div className="mt-3 grid gap-2 px-4 min-[720px]:grid-cols-2">
+      <div data-glass="antigravity-warmup" className="slab px-5 py-4">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           onClick={antigravity.warmUp}
           disabled={running !== null || !quota?.email}
@@ -208,7 +254,7 @@ export function AntigravityTab({
                 : t("Send one short message for each chosen group whose 5h window is closed")
           }
           aria-label={t("Warm up")}
-          className="btn btn-line"
+          className="btn btn-white"
         >
           <Icon name="bolt" className={`size-4.5 ${running === "warmup" ? "animate-pulse" : ""}`} />{t("Warm up")}
         </button>
@@ -217,7 +263,7 @@ export function AntigravityTab({
           disabled={!antigravity.canToggleAuto}
           aria-pressed={!!auto?.enabled}
           title={auto?.enabled ? t("Disable auto warm-up") : t("Enable auto warm-up")}
-          className="btn btn-quiet"
+          className="btn btn-line"
         >
           <Icon name="repeat" />{t("Auto warm-up")} {auto?.enabled ? t("on") : t("off")}
         </button>
@@ -235,7 +281,16 @@ export function AntigravityTab({
           {t("Auto is on for")} <span className={isMasked ? "select-none blur-sm" : ""}>{auto?.email}</span>{t(", not for the account shown. To use this one, switch auto off and on again.")}
         </p>
       )}
-      <label className="mt-4 flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
+      <p className="mt-3 text-xs text-gray-200">
+        {t("This tab runs Google's agy with the account signed in to Antigravity.")}{" "}
+        {mayReadAlone
+          ? t("While it is open, the usage is read every 5 minutes.")
+          : t("Once you have read the usage, it is read every 5 minutes while this tab is open.")}{" "}
+        {t("To use another account, switch in Antigravity.")}
+      </p>
+      </div>
+      <div data-glass="antigravity-partner" className="slab px-5 py-4">
+      <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
         <input
           type="checkbox"
           checked={warmsPartner}
@@ -250,13 +305,8 @@ export function AntigravityTab({
           </span>
         </span>
       </label>
-      <p className="mt-3 text-xs text-gray-200">
-        {t("This tab runs Google's agy with the account signed in to Antigravity.")}{" "}
-        {mayReadAlone
-          ? t("While it is open, the usage is read every 5 minutes.")
-          : t("Once you have read the usage, it is read every 5 minutes while this tab is open.")}{" "}
-        {t("To use another account, switch in Antigravity.")}
-      </p>
+      </div>
+      </div>
     </section>
   );
 }

@@ -105,6 +105,9 @@
   .app:has(.covers-action) .hero-say .btn-white { visibility: hidden; }
   .hero-name { font-size: clamp(1.375rem, calc(var(--s) * 0.066), 2.25rem); font-weight: 750; line-height: 1.12; letter-spacing: -0.015em; }
   .hero-meters { top: calc(var(--s) * 0.47 - 1.5rem); translate: 0 -50%; }
+  .quota-group { display: grid; gap: 0.75rem; top: calc(var(--s) * 0.5 - 1.5rem); cursor: pointer; border-radius: 12px; opacity: 0.72; transition: opacity 180ms ease-out; }
+  .quota-num { font-size: 1.75rem; }
+  .quota-group:is([aria-pressed="true"], :hover, :focus-visible) { opacity: 1; }
   .hero-say { left: 1.5rem; right: 1.5rem; bottom: 0.5rem; }
   .verdict { font-size: clamp(1.875rem, calc(var(--s) * 0.1), 4rem); font-weight: 800; line-height: 0.98; letter-spacing: -0.026em; font-stretch: 108%; text-wrap: balance; max-width: max(12rem, calc(50vw - var(--s) * 0.12)); }
   .row-grid { grid-template: "id go more" "use use use" / minmax(0, 1fr) auto auto; gap: 0.75rem 0.5rem; }
@@ -183,10 +186,13 @@
     }
   }
   @media (max-width: 719px) {
-    header .btn { padding-inline: 0.5rem; } header .btn-icon { width: 2rem; padding: 0; }
+    header .btn { padding-inline: 0.5rem; } header .btn-icon { width: 2rem; padding: 0; } header nav { margin-right: -0.75rem; }
     .hero-side { width: calc(50% - var(--s) * 0.39 - 1rem); }
     .hero-meters { top: calc(var(--s) * 0.52 - 1.5rem); }
     .hero-say { left: 1rem; right: 1rem; }
+    .quota-group { gap: 0.5rem; font-size: 0.8125rem; }
+    .quota-num { font-size: 1.25rem; }
+    .quota-reset, .beta { display: none !important; }
   }
   /* Above the main button, never over it */
   .toast-place { inset: auto 1.25rem calc(100dvh - var(--s) + 2.75rem) auto; margin: 0; border: 0; }

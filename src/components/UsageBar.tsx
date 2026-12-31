@@ -57,7 +57,7 @@ export function windowLabel(limit: LimitWindow): string {
   return t("{0} limit", formatWindowDuration(limit.minutes));
 }
 
-function Reset({ limit, isShort = false }: { limit: LimitWindow; isShort?: boolean }) {
+export function Reset({ limit, isShort = false }: { limit: LimitWindow; isShort?: boolean }) {
   const reset = resetCountdown(limit.resetsAt);
   const exact = formatExactResetTime(limit.resetsAt);
   if (!reset) return null;
@@ -76,7 +76,7 @@ function Reset({ limit, isShort = false }: { limit: LimitWindow; isShort?: boole
   return <><span className="whitespace-nowrap">{reset}</span>{exact && <> <span className="whitespace-nowrap max-[719px]:hidden">({exact})</span></>}</>;
 }
 
-function Track({ limit, onField }: { limit: LimitWindow; onField: boolean }) {
+export function Track({ limit, onField }: { limit: LimitWindow; onField: boolean }) {
   const left = remaining(limit.used);
   return (
     <div
@@ -107,7 +107,7 @@ function Meter({ limit }: { limit: LimitWindow }) {
   );
 }
 
-function BigNumber({ value }: { value: number }) {
+export function BigNumber({ value }: { value: number }) {
   // It counts together with the ring, once the light of the new account has landed (FLIGHT_MS in Scene.tsx)
   const shown = useRollingNumber(value, 340);
   return (

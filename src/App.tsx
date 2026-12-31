@@ -26,6 +26,7 @@ import { useForceCloseCodexProcesses } from "./hooks/useForceCloseCodexProcesses
 import { AccountList, type AccountSort } from "./components/AccountList";
 import { AccountCard, AddAccountModal, UpdateChecker, WindowResizeBorders } from "./components";
 import { AntigravityTab } from "./components/AntigravityTab";
+import { groupUsage } from "./lib/antigravity";
 import { BetaBadge } from "./components/BetaBadge";
 import { CloseAppDialog } from "./components/CloseAppDialog";
 import { ProviderTabView } from "./components/ProviderTabView";
@@ -156,6 +157,7 @@ function App() {
   const activeExternalProvider = activeProvider === "claude" ? activeProvider : null;
   // Its account is chosen in Antigravity itself, so there is no list to manage
   const isAntigravity = activeProvider === "antigravity";
+  const [antigravityGroup, setAntigravityGroup] = useState<string | null>(null);
   const providerState = useProviderAccounts(activeExternalProvider);
   const claudeAuto = useClaudeAutoWarmup(activeProvider === "claude");
   const [providerMaskedIds, setProviderMaskedIds] = useState(readProviderMaskedIds);
@@ -1394,7 +1396,8 @@ function App() {
   };
   const activeUsage = activeExternalProvider
     ? findActive(providerState.accounts)?.usage
-    : activeProvider === "codex" ? accounts.find((account) => account.is_active)?.usage : undefined;
+    : activeProvider === "codex" ? accounts.find((account) => account.is_active)?.usage
+    : antigravity.quota ? groupUsage(antigravity.quota, antigravityGroup) : undefined;
 
   const activeAccountId = activeExternalProvider
     ? findActive(providerState.accounts)?.id
@@ -1415,8 +1418,8 @@ function App() {
     peekTimer.current = window.setTimeout(() => setPeekId(id), id ? 110 : 40);
   };
   const activeTightest = preview ?? tightestWindow(activeUsage);
-  // Before the first account there is nothing to measure: the ring is whole
-  const isBlank = activeProvider === "codex" && !loading && accounts.length === 0;
+  // Before the first account or reading there is nothing to measure: the ring is whole
+  const isBlank = isAntigravity ? !antigravity.quota : activeProvider === "codex" && !loading && accounts.length === 0;
   const activeLeft = isBlank ? 100 : activeTightest && remaining(activeTightest.used);
 
   const shownTone = usageTone(preview ? shownAccount?.usage : activeUsage);
@@ -1617,9 +1620,10 @@ function App() {
           </div>
         )}
         {isAntigravity && (
-          <div className="mx-auto max-w-6xl px-4 pb-8 sm:px-6">
-          {antigravity.isInstalled && <div className="flex justify-end pt-3">{toolbar}</div>}
           <AntigravityTab
+            toolbar={toolbar}
+            group={antigravityGroup}
+            onShowGroup={setAntigravityGroup}
             antigravity={antigravity}
             isMasked={providerMaskedIds.has("antigravity")}
             onToggleMask={() => setProviderMaskedIds((prev) => toggleAllMasks(prev, ["antigravity"]))}
@@ -1628,7 +1632,6 @@ function App() {
             close={antigravityClose}
             showToast={showWarmupToast}
           />
-          </div>
         )}
         {activeExternalProvider ? (
           <ProviderTabView
