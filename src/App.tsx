@@ -222,6 +222,8 @@ function App() {
     [activeProvider]
   );
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const isQuietRef = useRef(false);
+  const isSwitchOpenRef = useRef(false);
   const [autoResumeSessions, setAutoResumeSessions] = useState(() => readAutoResumeSessions());
   const [recoveryState, setRecoveryState] = useState<RecoveryState | null>(null);
   const [autoSwitchEnabled, setAutoSwitchEnabled] = useState(readAutoSwitchEnabled);
@@ -382,8 +384,8 @@ function App() {
   }, [isAddModalOpen, relogin]);
 
   const handleSwitch = async (accountId: string) => {
-    if (autoSwitcher.switching.current || forceCloseInFlightRef.current) return;
-    autoSwitcher.cancelCheck();
+    if (autoSwitcher.switching.current || forceCloseInFlightRef.current || isQuietRef.current) return;
+    autoSwitcher.cancelCheck(accountId);
     try {
       setSwitchingId(accountId);
       const latestProcessInfo = await checkProcesses();
@@ -440,11 +442,22 @@ function App() {
     }
   };
 
+  const toastBackRef = useRef<string | undefined>(undefined);
+  const hideToastIn = useCallback((duration: number) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      toastBackRef.current = undefined;
+      setWarmupToast(null);
+    }, duration);
+  }, []);
   const showWarmupToast = useCallback((message: string, isError = false, duration = isError ? 10000 : 2500) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    setWarmupToast({ message, isError });
-    toastTimerRef.current = setTimeout(() => setWarmupToast(null), duration);
-  }, []);
+    // "Switch back" survives the messages that follow a switch
+    const backTo = isError ? undefined : toastBackRef.current;
+    toastBackRef.current = backTo;
+    setWarmupToast({ message, isError, backTo });
+    hideToastIn(backTo ? Math.max(duration, 7000) : duration);
+  }, [hideToastIn]);
 
   const activeId = accounts.find((account) => account.is_active)?.id;
   const previousActiveId = useRef<string | undefined>(undefined);
@@ -454,14 +467,14 @@ function App() {
     if (!activeId || !previousId || previousId === activeId) return;
     const active = accountsRef.current.find((account) => account.id === activeId);
     if (!active || !accountsRef.current.some((account) => account.id === previousId)) return;
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastBackRef.current = previousId;
     setWarmupToast({
       message: active.is_masked ? t("Account switched") : t("Now on {0}", shortName(active.name)),
       isError: false,
       backTo: previousId,
     });
-    toastTimerRef.current = setTimeout(() => setWarmupToast(null), 7000);
-  }, [activeId]);
+    hideToastIn(7000);
+  }, [activeId, hideToastIn]);
 
   const formatWarmupError = useCallback((err: unknown) => {
     if (!err) return t("Unknown error");
@@ -528,6 +541,11 @@ function App() {
         SWITCH_ACCOUNT_BLOCKED_EVENT,
         async (event) => {
           const provider = event.payload?.provider;
+          // The account in an open question must not change under the pointer
+          if (isSwitchOpenRef.current) {
+            showWarmupToast(t("Finish or cancel the open switch first."), true);
+            return;
+          }
           if (
             provider
               ? providerSwitchInFlightRef.current
@@ -620,8 +638,8 @@ function App() {
 
   const saveAutoResumeSessions = (enabled: boolean) => {
     try {
-      writeAutoResumeSessions(enabled);
       setAutoResumeSessions(enabled);
+      writeAutoResumeSessions(enabled);
     } catch (err) {
       showWarmupToast(t("Could not save auto-resume preference: {0}", formatWarmupError(err)), true);
     }
@@ -639,7 +657,10 @@ function App() {
     setIsCompletingForceClose(true);
     try {
       if (accountId && autoResumeSessions && shouldReopen) {
-        preparedRecoveryCount = await invokeBackend<number>("prepare_codex_session_recovery");
+        preparedRecoveryCount = await Promise.race([
+          invokeBackend<number>("prepare_codex_session_recovery"),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error(t("The check took too long"))), 30_000)),
+        ]);
       }
       try {
         desktopReopen.rememberSelection();
@@ -703,6 +724,10 @@ function App() {
       // The target is cleared below, so an open dialog would only close Codex.
       setForceCloseConfirmOpen(false);
       if (accountId && offerSwitchLogin(accountId, err, reopenAfterLogin)) return;
+      // The switch failed, but Codex was open before and should be again
+      if (reopenAfterLogin && !reopened) {
+        await invokeBackend("reopen_closed_codex_desktop", desktopReopenArgs(reopenAfterLogin)).catch(() => undefined);
+      }
       console.error("Failed to close Codex and switch account:", err);
       showWarmupToast(closeStarted
         ? t("Switch failed after closing Codex: {0}", formatWarmupError(err))
@@ -754,7 +779,7 @@ function App() {
 
   const autoSwitcher = useQuotaAutoSwitch({
     enabled: autoSwitchEnabled,
-    blocked: () => forceCloseInFlightRef.current || switchingId !== null || forceCloseConfirmOpen || isSettingsOpen || isAddModalOpen || reloginAccount !== null || loading,
+    blocked: () => forceCloseInFlightRef.current || switchingId !== null || forceCloseConfirmOpen || isSettingsOpen || isAddModalOpen || reloginAccount !== null || loading || providerCloseOpen || antigravityCloseOpen || backupAction !== null || isConfigModalOpen,
     switchAccount: async (target, sourceId, reopen) => {
       if (reopen) {
         if (forceCloseInFlightRef.current) throw new Error(t("Another close or switch is in progress"));
@@ -1081,6 +1106,8 @@ function App() {
       const message = err instanceof Error ? err.message : String(err);
       if (request === configRequest.current) setConfigModalError(message);
       showWarmupToast(t("Slim import failed"), true);
+      // Some accounts may have been saved before one failed
+      void loadAccounts();
     } finally {
       setIsImportingSlim(false);
     }
@@ -1163,26 +1190,59 @@ function App() {
   };
 
   const hasRunningProcesses = processInfo && processInfo.count > 0;
-  // One click: with both choices remembered and no task running, there is nothing left to ask.
+  // One click: with both choices remembered, the dialog opens only when there is something to decide.
+  // It stays out of sight until that is known, and once it is on screen it never closes by itself.
   const confirmSwitchRef = useRef(handleForceCloseConfirm);
   confirmSwitchRef.current = handleForceCloseConfirm;
-  const canSkipCloseDialog =
-    forceCloseConfirmOpen &&
-    pendingSwitchAccountId !== null &&
-    codexClose.preference !== "ask" &&
-    desktopReopen.preference !== "ask" &&
-    desktopReopen.available &&
-    !desktopReopen.checking;
+  const autoResumeRef = useRef(autoResumeSessions);
+  autoResumeRef.current = autoResumeSessions;
+  const [mustAsk, setMustAsk] = useState(false);
+  const [resumableCount, setResumableCount] = useState(0);
+  const isSwitchRequested = forceCloseConfirmOpen && pendingSwitchAccountId !== null;
+  const isQuiet = isSwitchRequested && !mustAsk && codexClose.preference !== "ask" && desktopReopen.preference !== "ask";
+  const isCloseDialogShown = forceCloseConfirmOpen && !isQuiet;
+  isQuietRef.current = isQuiet;
+  isSwitchOpenRef.current = forceCloseConfirmOpen || providerCloseOpen || antigravityCloseOpen;
   useEffect(() => {
-    if (!canSkipCloseDialog) return;
+    if (forceCloseConfirmOpen) return;
+    setMustAsk(false);
+    setResumableCount(0);
+  }, [forceCloseConfirmOpen]);
+  useEffect(() => {
+    if (!isQuiet || !desktopReopen.isKnown) return;
     let cancelled = false;
-    void invokeBackend<number>("count_unfinished_codex_tasks")
-      .then((count) => {
-        if (!cancelled && count === 0) void confirmSwitchRef.current();
-      })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [canSkipCloseDialog]);
+    const ask = () => { if (!cancelled) setMustAsk(true); };
+    if (!desktopReopen.available) {
+      ask();
+      return;
+    }
+    // A check that hangs must not leave the click without an answer
+    const timer = window.setTimeout(() => { ask(); cancelled = true; }, 8000);
+    void (async () => {
+      const unfinished = await invokeBackend<number>("count_unfinished_codex_tasks");
+      let resumable = 0;
+      if (!cancelled && desktopReopen.preference === "always" && (unfinished > 0 || !autoResumeRef.current)) {
+        resumable = await invokeBackend<number>("count_recoverable_codex_sessions");
+      }
+      if (cancelled) return;
+      window.clearTimeout(timer);
+      if (unfinished > 0 || resumable > 0) {
+        setResumableCount(resumable);
+        ask();
+        return;
+      }
+      await confirmSwitchRef.current();
+      // Every way out has shown its own message; a hidden request must not stay behind
+      setForceCloseConfirmOpen(false);
+    })().catch(() => {
+      window.clearTimeout(timer);
+      ask();
+    });
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isQuiet, desktopReopen.isKnown, desktopReopen.available, desktopReopen.preference]);
 
   const pendingSwitchAccount = useMemo(
     () => accounts.find((account) => account.id === pendingSwitchAccountId),
@@ -1342,7 +1402,7 @@ function App() {
   // While the switch is being confirmed, the ring shows what the other account has
   const switchTarget = activeExternalProvider
     ? providerCloseOpen ? providerState.accounts.find((account) => account.id === providerPendingSwitchId) : undefined
-    : forceCloseConfirmOpen ? pendingSwitchAccount : undefined;
+    : isCloseDialogShown ? pendingSwitchAccount : undefined;
   // Pointing at a Switch button shows the same, before anything is clicked
   const peeked = switchTarget || peekId === activeAccountId ? undefined
     : (activeExternalProvider ? providerState.accounts : accounts).find((account) => account.id === peekId);
@@ -1551,6 +1611,11 @@ function App() {
 
       {/* Main Content */}
       <main className="relative">
+        {recoveryState && activeProvider !== "codex" && (
+          <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6">
+            <SessionRecoveryPanel state={recoveryState} onDismiss={() => setRecoveryState(null)} />
+          </div>
+        )}
         {isAntigravity && (
           <div className="mx-auto max-w-6xl px-4 pb-8 sm:px-6">
           {antigravity.isInstalled && <div className="flex justify-end pt-3">{toolbar}</div>}
@@ -1658,7 +1723,7 @@ function App() {
               wait={wait && { name: wait.account.name, masked: !!wait.account.is_masked, at: wait.at }}
               suggestion={suggestion && {
                 id: suggestion.id, name: suggestion.name, masked: !!suggestion.is_masked, usage: suggestion.usage,
-                isSwitching: switchingId === suggestion.id, onSwitch: () => void handleSwitch(suggestion.id),
+                isSwitching: switchingId === suggestion.id || (isQuiet && pendingSwitchAccountId === suggestion.id), onSwitch: () => void handleSwitch(suggestion.id),
               }}
               isDeleteAsked={deleteConfirmId === account.id}
               account={account}
@@ -1669,8 +1734,8 @@ function App() {
               onDelete={() => handleDelete(account.id)}
               onRefresh={() => refreshSingleUsage(account.id, { refreshMetadata: true })}
               onRename={(newName) => renameAccount(account.id, newName)}
-              switching={switchingId === account.id}
-              switchDisabled={switchingId !== null || isForceClosingCodex || autoSwitcher.busy}
+              switching={switchingId === account.id || (isQuiet && pendingSwitchAccountId === account.id)}
+              switchDisabled={switchingId !== null || isQuiet || isForceClosingCodex || autoSwitcher.busy}
               appRunning={hasRunningProcesses ?? false}
               warmingUp={
                 isWarmingAll ||
@@ -1710,6 +1775,11 @@ function App() {
           key={warmupToast?.message ?? "refreshed"}
           popover="manual"
           data-glass="toast"
+          // It waits while someone is reaching for its button
+          onPointerEnter={() => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); }}
+          onPointerLeave={() => { if (warmupToast) hideToastIn(3000); }}
+          onFocus={() => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); }}
+          onBlur={() => { if (warmupToast) hideToastIn(3000); }}
           ref={(toast) => toast?.showPopover()}
           role={warmupToast?.isError ? "alert" : "status"}
           className={`toast slab toast-place fixed z-40 flex w-max max-w-[min(30rem,calc(100vw-2rem))] items-center gap-3 py-2.5 pl-4 pr-3 text-base font-medium text-white [overflow-wrap:anywhere] ${
@@ -1721,8 +1791,10 @@ function App() {
           {warmupToast?.backTo && (
             <button
               className="btn btn-white shrink-0"
+              disabled={switchingId !== null || isQuiet || isForceClosingCodex || autoSwitcher.busy}
               onClick={() => {
                 const id = warmupToast.backTo!;
+                toastBackRef.current = undefined;
                 setWarmupToast(null);
                 void handleSwitch(id);
               }}
@@ -1759,7 +1831,7 @@ function App() {
         </div>
       )}
 
-      {forceCloseConfirmOpen && (
+      {isCloseDialogShown && (
         <CloseAppDialog
           appName="Codex"
           desktopName={t("Codex desktop")}
@@ -1775,10 +1847,19 @@ function App() {
             setPendingSwitchAccountId(null);
             setForceCloseConfirmOpen(false);
           }}
-          onConfirm={() => void handleForceCloseConfirm()}
+          onConfirm={() => {
+            // Remembering both choices here must not turn this into a hidden switch
+            setMustAsk(true);
+            void handleForceCloseConfirm();
+          }}
         >
           {pendingSwitchAccount && desktopReopen.available && desktopReopen.reopen && (
             <div>
+              {resumableCount > 0 && (
+                <p role="status" className="mb-3 text-base font-semibold">
+                  {resumableCount === 1 ? t("1 chat can go on after the switch") : t("{0} chats can go on after the switch", resumableCount)}
+                </p>
+              )}
               <label className="flex items-start gap-2.5 text-sm text-gray-900 dark:text-gray-100">
                 <input
                   type="checkbox"
@@ -1933,7 +2014,9 @@ function App() {
                     if (!configPayload) return;
                     const request = configRequest.current;
                     try {
-                      await navigator.clipboard.writeText(configPayload);
+                      if (!isTauriRuntime() || !(await invokeBackend<boolean>("copy_private_text", { text: configPayload }))) {
+                        await navigator.clipboard.writeText(configPayload);
+                      }
                       if (request !== configRequest.current) return;
                       setConfigCopied(true);
                       setConfigModalError(null);

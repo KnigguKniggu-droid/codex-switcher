@@ -197,7 +197,16 @@ export function AccountCard({
     }
   };
 
+  // The big card shows whichever account is active, so a switch ends a rename that was meant for the other one
+  const renamingId = useRef(account.id);
+  useEffect(() => {
+    if (renamingId.current === account.id) return;
+    renamingId.current = account.id;
+    setIsEditing(false);
+  }, [account.id]);
+
   const handleRename = async () => {
+    if (renamingId.current !== account.id) return;
     const trimmed = editName.trim();
     if (trimmed && trimmed !== account.name) {
       try {

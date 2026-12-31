@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { t } from "../i18n";
 import type { UsageInfo } from "../types";
 import { limitWindows, remaining, tightestWindow, usageTone } from "../lib/usageTone";
@@ -187,10 +187,20 @@ export function AccountList<T extends ListedAccount>({
 }: AccountListProps<T>) {
   const normalizedQuery = searchQuery?.trim().toLowerCase() ?? "";
   const shownSort = !hasExpiry && sort.startsWith("subscription") ? "deadline_asc" : sort;
-  const otherAccounts = useMemo(
-    () => sortAccounts(accounts.filter((account) => account !== activeAccount), shownSort),
-    [accounts, activeAccount, shownSort]
-  );
+  // While the pointer is on the list, fresh numbers must not move another account under it
+  const [isHeld, setIsHeld] = useState(false);
+  const shown = useRef<{ sort: AccountSort; ids: string[] }>({ sort: shownSort, ids: [] });
+  const otherAccounts = useMemo(() => {
+    const sorted = sortAccounts(accounts.filter((account) => account !== activeAccount), shownSort);
+    if (!isHeld || shown.current.sort !== shownSort || shown.current.ids.length !== sorted.length) return sorted;
+    const byId = new Map(sorted.map((account) => [account.id, account]));
+    const added = sorted.filter((account) => !shown.current.ids.includes(account.id));
+    // After a switch the previous account takes the place of the new one
+    return shown.current.ids.map((id) => byId.get(id) ?? added.shift()!);
+  }, [accounts, activeAccount, shownSort, isHeld]);
+  useLayoutEffect(() => {
+    shown.current = { sort: shownSort, ids: otherAccounts.map((account) => account.id) };
+  }, [otherAccounts, shownSort]);
   const visibleOtherAccounts = otherAccounts.filter((account) =>
     matchesSearch(account, normalizedQuery)
   );
@@ -224,6 +234,20 @@ export function AccountList<T extends ListedAccount>({
     }
     return first;
   }, [accounts, activeAccount, best, canSwitch]);
+  // A click aimed at a button just before its account changed is dropped
+  const targets = `${otherAccounts.map((account) => account.id).join()}|${isSaidAbove ? suggestion?.id ?? "" : ""}`;
+  const changedAt = useRef(-Infinity);
+  const isShown = accounts.length > 0;
+  const wasShown = useRef(false);
+  useLayoutEffect(() => {
+    if (wasShown.current) changedAt.current = performance.now();
+    wasShown.current = isShown;
+  }, [targets, isShown]);
+  const dropStaleClick = (event: ReactMouseEvent) => {
+    if (performance.now() - changedAt.current > 500 || !(event.target as Element).closest("[data-go]")) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   const accountsLabel = label ? `${label} ${t("accounts")}` : t("accounts");
 
   // After a switch the rows slide to their new places
@@ -305,7 +329,7 @@ export function AccountList<T extends ListedAccount>({
   }
 
   return (
-    <div className="flex min-h-[calc(100dvh-3rem)] flex-col">
+    <div onClickCapture={dropStaleClick} className="flex min-h-[calc(100dvh-3rem)] flex-col">
     {isActiveVisible && (
       <section className="contents" aria-label={t("Active Account")}>{renderCard(activeAccount, false, suggestion, wait)}</section>
     )}
@@ -409,7 +433,7 @@ export function AccountList<T extends ListedAccount>({
               {toolbar}
             </div>
           </div>
-          <div ref={list} data-across={visibleOtherAccounts.length >= 4 ? "2x2" : visibleOtherAccounts.length} data-many={visibleOtherAccounts.length > 4 || undefined} className="account-list relative mt-1.5 grid gap-2 -mx-2 [@media(min-height:1000px)]:gap-3">
+          <div ref={list} onPointerEnter={() => setIsHeld(true)} onPointerLeave={() => setIsHeld(false)} data-across={visibleOtherAccounts.length >= 4 ? "2x2" : visibleOtherAccounts.length} data-many={visibleOtherAccounts.length > 4 || undefined} className="account-list relative mt-1.5 grid gap-2 -mx-2 [@media(min-height:1000px)]:gap-3">
             {visibleOtherAccounts.map((account) => (
               <Fragment key={account.id}>{renderCard(account, account === suggestion && !isSaidAbove)}</Fragment>
             ))}

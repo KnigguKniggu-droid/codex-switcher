@@ -34,19 +34,29 @@ export function useDesktopReopen(
   const [remember, setRemember] = useState(false);
   const [info, setInfo] = useState<DesktopReopenInfo | null>(null);
   const [checking, setChecking] = useState(false);
+  /** The desktop app has been looked for since the dialog was asked for. */
+  const [isKnown, setIsKnown] = useState(false);
 
   useEffect(() => {
+    setIsKnown(false);
     if (!confirmOpen) return;
     let cancelled = false;
     setReopen(preference !== "never");
     setRemember(preference !== "ask");
     setInfo(isSupported === undefined ? null : { supported: isSupported, desktop_count: 1 });
-    if (!isTauriRuntime() || isSupported !== undefined) return;
+    if (!isTauriRuntime() || isSupported !== undefined) {
+      setIsKnown(true);
+      return;
+    }
     setChecking(true);
     void invokeBackend<DesktopReopenInfo>("get_codex_reopen_info")
       .then((result) => { if (!cancelled) setInfo(result); })
       .catch(() => { if (!cancelled) setInfo(null); })
-      .finally(() => { if (!cancelled) setChecking(false); });
+      .finally(() => {
+        if (cancelled) return;
+        setChecking(false);
+        setIsKnown(true);
+      });
     return () => { cancelled = true; };
   }, [confirmOpen, isSupported, preference]);
 
@@ -66,6 +76,6 @@ export function useDesktopReopen(
 
   return {
     saved, preference, savePreference, reopen, setReopen, remember, setRemember,
-    available, checking, rememberSelection,
+    available, checking, isKnown, rememberSelection,
   };
 }

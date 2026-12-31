@@ -1,3 +1,5 @@
+import { t } from "../i18n/index.ts";
+
 export const AUTO_RESUME_SESSIONS_STORAGE_KEY = "auto-resume-interrupted-codex-sessions";
 
 export function readAutoResumeSessions(): boolean {
@@ -62,6 +64,12 @@ export async function finishSessionRecovery(options: {
     }
   } else if (preparedCount > 0) {
     await invoke("cancel_codex_session_recovery").catch(() => undefined);
+    onStateChange({
+      status: "error",
+      message: preparedCount === 1
+        ? t("1 chat was not continued, because Codex did not reopen. Open Codex and continue it there.")
+        : t("{0} chats were not continued, because Codex did not reopen. Open Codex and continue them there.", preparedCount),
+    });
   } else if (hasAccountSwitch && enabled && reopened) {
     onStateChange({ status: "complete", report: { resumed: [], skipped: [], failed: [], timed_out: false } });
   }

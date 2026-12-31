@@ -303,3 +303,27 @@ test("automatic desktop switch preserves conversation recovery when enabled and 
     "cancel_codex_session_recovery",
   ]);
 });
+
+test("keeps a used-up account picked by hand until it has had room once", async () => {
+  const keepId = { current: "a" as string | null };
+  let used = 100;
+  const switched: string[] = [];
+  const run = () => checkQuotaAutoSwitch({
+    invoke: async <T,>(command: string, args?: Record<string, unknown>) => (
+      command === "get_live_active_account_info" ? account("a")
+        : command === "list_accounts" ? [account("a"), account("b")]
+        : command === "get_usage" ? usage(args?.accountId === "a" ? used : 0)
+        : { supported: true, desktop_count: 0, active_count: 0 }) as T,
+    cancelled: () => false,
+    switchAccount: async (target) => { switched.push(target.id); },
+    keepId,
+  });
+  await run();
+  assert.deepEqual(switched, []);
+  used = 10;
+  await run();
+  assert.equal(keepId.current, null);
+  used = 100;
+  await run();
+  assert.deepEqual(switched, ["b"]);
+});

@@ -132,16 +132,25 @@ pub struct RecoveryProgress {
 
 #[tauri::command]
 pub async fn prepare_codex_session_recovery() -> Result<usize, String> {
+    store_pending_sessions(scan_for_recovery().await?)
+}
+
+/// Look only. A question must never replace the list a running switch depends on.
+#[tauri::command]
+pub async fn count_recoverable_codex_sessions() -> Result<usize, String> {
+    Ok(scan_for_recovery().await?.len())
+}
+
+async fn scan_for_recovery() -> Result<Vec<StoppedSession>, String> {
     #[cfg(not(windows))]
-    let sessions = {
+    {
         let open = super::running_recovery::open_rollouts().await?;
-        find_recoverable_sessions(&open)
-    };
+        Ok(find_recoverable_sessions(&open))
+    }
     #[cfg(windows)]
-    let sessions = tokio::task::spawn_blocking(find_windows_recoverable_sessions)
+    tokio::task::spawn_blocking(find_windows_recoverable_sessions)
         .await
-        .map_err(|error| error.to_string())??;
-    store_pending_sessions(sessions)
+        .map_err(|error| error.to_string())?
 }
 
 #[cfg(test)]

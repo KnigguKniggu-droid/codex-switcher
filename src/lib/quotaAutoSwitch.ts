@@ -28,14 +28,18 @@ interface AutoSwitchDependencies {
   invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
   cancelled: () => boolean;
   switchAccount: (target: AccountInfo, sourceId: string, reopen: boolean) => Promise<void>;
+  /** The account picked by hand. Cleared once it had room or another one is active. */
+  keepId?: { current: string | null };
 }
 
-export async function checkQuotaAutoSwitch({ invoke, cancelled, switchAccount }: AutoSwitchDependencies): Promise<{ message: string; switched: boolean }> {
+export async function checkQuotaAutoSwitch({ invoke, cancelled, switchAccount, keepId }: AutoSwitchDependencies): Promise<{ message: string; switched: boolean }> {
   const result = (message: string, switched = false) => ({ message, switched });
   const active = await invoke<AccountInfo | null>("get_live_active_account_info");
   if (!active || active.auth_mode === "api_key") return result("Waiting for Codex to be signed in to the active ChatGPT account.");
   const usage = await invoke<UsageInfo>("get_usage", { accountId: active.id });
   const state = quotaState(usage);
+  if (keepId && (state === "available" || keepId.current !== active.id)) keepId.current = null;
+  if (keepId?.current && state === "exhausted") return result("You picked this account yourself, so it stays. Automatic switching goes on once it has had room again.");
   if (state !== "exhausted") return result(state === "available" ? "Monitoring quota. The active account still has capacity." : "Could not confirm the active account’s quota. No switch made.");
   const accounts = await invoke<AccountInfo[]>("list_accounts");
   const index = accounts.findIndex((account) => account.id === active.id);

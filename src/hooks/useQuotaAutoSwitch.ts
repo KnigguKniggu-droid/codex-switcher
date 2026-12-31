@@ -19,7 +19,10 @@ export function useQuotaAutoSwitch(options: {
   const [status, setStatus] = useState("Monitoring quota while Codex Switcher is running.");
 
   // Synchronous: a manual choice must win before React re-renders `blocked`.
-  const cancelCheck = () => {
+  // An account picked by hand is kept, even used up, until it has had room once.
+  const keepId = useRef<string | null>(null);
+  const cancelCheck = (pickedId?: string) => {
+    if (pickedId) keepId.current = pickedId;
     cancelRequested.current = true;
     nextAttempt.current = Math.max(nextAttempt.current, Date.now() + AUTO_SWITCH_INTERVAL_MS);
   };
@@ -44,6 +47,7 @@ export function useQuotaAutoSwitch(options: {
               ]);
             } finally { if (timer) clearTimeout(timer); }
           },
+          keepId,
           cancelled: () => cancelRequested.current || disposed || !latest.current.enabled || latest.current.blocked(),
           switchAccount: async (...args) => {
             switching.current = true;

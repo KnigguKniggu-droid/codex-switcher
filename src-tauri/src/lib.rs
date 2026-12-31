@@ -156,6 +156,7 @@ pub fn run() {
             check_codex_processes,
             kill_codex_processes,
             prepare_codex_session_recovery,
+            commands::session_recovery::count_recoverable_codex_sessions,
             cancel_codex_session_recovery,
             resume_codex_session_recovery,
             open_codex_recovery_conversation,
