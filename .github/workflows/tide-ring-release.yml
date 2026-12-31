@@ -1,0 +1,40 @@
+name: Tide Ring Windows installer
+
+# Builds this fork's installer on GitHub and attaches it to a release. Not code signed.
+on:
+  push:
+    tags: ['tide-ring-*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - name: Build the installer
+        shell: bash
+        run: |
+          echo '{"bundle":{"createUpdaterArtifacts":false}}' > no-updater.json
+          pnpm exec tauri build --ci --bundles nsis --config no-updater.json -- --locked
+      - name: Draft the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out
+          cp src-tauri/target/release/bundle/nsis/*.exe out/codex-switcher-tide-ring-setup.exe
+          cd out && sha256sum *.exe > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "Tide Ring 1.0 for Windows" --notes "Draft"
