@@ -350,43 +350,37 @@ fn refresh_error(status: reqwest::StatusCode, body: &str) -> String {
 }
 
 async fn refresh_tokens_with_refresh_token(refresh_token: &str) -> Result<RefreshTokenResponse> {
-    let client = reqwest::Client::new();
+    refresh_tokens_from(DEFAULT_ISSUER, refresh_token).await
+}
+
+/// A refresh token works once. Sending it again after a lost reply can make the
+/// issuer revoke the login, so only a connection that never opened is retried.
+async fn refresh_tokens_from(issuer: &str, refresh_token: &str) -> Result<RefreshTokenResponse> {
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .build()?;
     let body = format!(
         "grant_type=refresh_token&refresh_token={}&client_id={}",
         urlencoding::encode(refresh_token),
         urlencoding::encode(CLIENT_ID),
     );
 
-    let mut last_send_error = None;
-    let mut response = None;
-
-    for attempt in 1..=3u8 {
+    let mut attempt = 1u8;
+    let response = loop {
         match client
-            .post(format!("{DEFAULT_ISSUER}/oauth/token"))
-            .timeout(Duration::from_secs(10))
+            .post(format!("{issuer}/oauth/token"))
             .header("Content-Type", "application/x-www-form-urlencoded")
             .body(body.clone())
             .send()
             .await
         {
-            Ok(resp) => {
-                response = Some(resp);
-                break;
+            Ok(response) => break response,
+            Err(err) if err.is_connect() && attempt < 3 => {
+                sleep(Duration::from_millis(250 * u64::from(attempt))).await;
+                attempt += 1;
             }
-            Err(err) => {
-                last_send_error = Some(err);
-                if attempt < 3 {
-                    sleep(Duration::from_millis(250 * u64::from(attempt))).await;
-                }
-            }
-        }
-    }
-
-    let response = match response {
-        Some(resp) => resp,
-        None => {
-            let err = last_send_error.context("Failed to send token refresh request")?;
-            return Err(err.into());
+            Err(err) => return Err(err).context("Failed to send token refresh request"),
         }
     };
 
@@ -404,6 +398,27 @@ async fn refresh_tokens_with_refresh_token(refresh_token: &str) -> Result<Refres
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn a_lost_reply_never_sends_the_refresh_token_twice() {
+        use std::io::Read;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let issuer = format!("http://{}", listener.local_addr().unwrap());
+        let requests = std::sync::Arc::new(AtomicUsize::new(0));
+        let seen = requests.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0; 4096]);
+                seen.fetch_add(1, Ordering::SeqCst);
+                // Dropped here: the request arrived, the reply never does
+            }
+        });
+        assert!(super::refresh_tokens_from(&issuer, "made-up").await.is_err());
+        tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+    }
+
     #[test]
     fn token_rejections_are_explicit_and_never_include_response_bodies() {
         use reqwest::StatusCode as Status;
