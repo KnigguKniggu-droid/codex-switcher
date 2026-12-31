@@ -159,9 +159,8 @@ or use the native package to install dependencies.
 ### Run the Dashboard in a Browser
 
 Run `pnpm lan` and open [the local dashboard](http://127.0.0.1:3210).
-By default, `codex-web` listens only on `127.0.0.1:3210`. Local clients
-can manage accounts and processes without signing in unless you set a token.
-Set one on shared machines.
+By default, `codex-web` listens only on `127.0.0.1:3210`. It always
+asks for a token. If you set none, it makes one for that run and prints it.
 
 | Environment variable | Purpose |
 | --- | --- |
