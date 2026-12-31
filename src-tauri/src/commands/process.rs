@@ -261,10 +261,12 @@ fn terminate_codex_processes(
     } else {
         super::windows_native::end_session(&targets);
         wait_for_processes_to_exit(&targets, Duration::from_secs(8));
+        // Windows can hand a freed number to another program, so look again.
+        let live = find_codex_sessions().unwrap_or_default();
         targets
             .iter()
             .copied()
-            .filter(|pid| process_exists(*pid))
+            .filter(|pid| live.contains(pid))
             .collect()
     };
     #[cfg(not(windows))]
