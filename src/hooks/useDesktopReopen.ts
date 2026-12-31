@@ -38,7 +38,7 @@ export function useDesktopReopen(
   useEffect(() => {
     if (!confirmOpen) return;
     let cancelled = false;
-    setReopen(preference === "always");
+    setReopen(preference !== "never");
     setRemember(preference !== "ask");
     setInfo(isSupported === undefined ? null : { supported: isSupported, desktop_count: 1 });
     if (!isTauriRuntime() || isSupported !== undefined) return;

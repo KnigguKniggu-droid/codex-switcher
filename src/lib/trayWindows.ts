@@ -14,7 +14,7 @@ export function shownWindows(usage: UsageInfo | undefined): ShownWindow[] {
   const add = (used: number | null, minutes: number | null, resetAt: number | null, weekly: boolean) => {
     if (used == null || !Number.isFinite(used)) return;
     const duration = minutes ?? (weekly ? 7 * 1440 : 300);
-    const label = duration === 300 ? t("Session")
+    const label = duration === 300 ? t("5-hour")
       : duration === 7 * 1440 ? t("Weekly")
       : duration >= 28 * 1440 && duration <= 31 * 1440 ? t("Monthly")
       : duration >= 1440 ? t("{0}d", Math.ceil(duration / 1440)) : t("{0}h", Math.ceil(duration / 60));

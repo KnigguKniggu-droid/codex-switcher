@@ -7,7 +7,7 @@ import type {
   UsageInfo,
 } from "../types";
 import { invokeBackend } from "../lib/platform";
-import { Select } from "./Select";
+import { Icon } from "./Icon";
 
 interface AccountUsageStatsProps {
   accountId: string;
@@ -114,11 +114,6 @@ const ACTIVITY_RANGE_OPTIONS: { value: ActivityRange; label: string }[] = [
   { value: "all", label: "All" },
 ];
 
-function activityRangeDays(range: ActivityRange, daily: AccountDailyUsage[]): number {
-  if (range !== "all") return range;
-  return Math.max(30, daily.length);
-}
-
 function activityRangeLabel(range: ActivityRange): string {
   switch (range) {
     case 30:
@@ -132,106 +127,95 @@ function activityRangeLabel(range: ActivityRange): string {
   }
 }
 
-function recentDailyBars(daily: AccountDailyUsage[], range: ActivityRange): AccountDailyUsage[] {
-  if (range === "all") {
-    return [...daily].sort((a, b) => a.date.localeCompare(b.date));
-  }
+interface Bar {
+  date: string;
+  /** `null` when nothing was reported, which is not the same as zero. */
+  tokens: number | null;
+}
 
+const WEEK = 7;
+
+/** Days, or whole weeks once days would be too thin to read. */
+function activityBars(daily: AccountDailyUsage[], range: ActivityRange): { bars: Bar[]; isWeekly: boolean } {
   const byDate = new Map(daily.map((day) => [day.date, day.tokens]));
-  return Array.from({ length: range }, (_, index) => {
-    const date = dayKey(range - index - 1);
-    return { date, tokens: byDate.get(date) ?? 0 };
+  const oldest = daily.reduce((first, day) => (day.date < first ? day.date : first), dayKey(0));
+  const span = range !== "all" ? range
+    : Math.max(30, Math.round((new Date(dayKey(0)).getTime() - new Date(oldest).getTime()) / 86_400_000) + 1);
+  const days: Bar[] = Array.from({ length: span }, (_, index) => {
+    const date = dayKey(span - index - 1);
+    return { date, tokens: byDate.get(date) ?? null };
   });
+  if (span <= 45) return { bars: days, isWeekly: false };
+  const weeks: Bar[] = [];
+  for (let end = days.length; end > 0; end -= WEEK) {
+    const week = days.slice(Math.max(0, end - WEEK), end);
+    const known = week.filter((day) => day.tokens !== null);
+    weeks.unshift({ date: week[0].date, tokens: known.length ? known.reduce((sum, day) => sum + day.tokens!, 0) : null });
+  }
+  return { bars: weeks, isWeekly: true };
 }
 
 function StatTile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-800 dark:bg-gray-950/50">
-      <div className="truncate text-[11px] font-medium text-gray-500 dark:text-gray-400">
-        {label}
-      </div>
-      <div className="mt-1 truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
-        {value}
-      </div>
-      {sub && (
-        <div className="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400">
-          {sub}
-        </div>
-      )}
+    <div className="min-w-0">
+      <dt className="truncate text-sm text-gray-300">{label}</dt>
+      <dd className="num mt-1 truncate text-[clamp(1.375rem,3.2vw,2.25rem)] font-bold leading-none" title={sub}>{value}</dd>
     </div>
   );
 }
 
 function TokenActivity({ daily }: { daily: AccountDailyUsage[] }) {
   const [range, setRange] = useState<ActivityRange>(30);
-  const [hoveredDate, setHoveredDate] = useState<string | null>(null);
-  const bars = useMemo(() => recentDailyBars(daily, range), [daily, range]);
-  const rangeDays = activityRangeDays(range, daily);
-  const maxTokens = Math.max(1, ...bars.map((day) => day.tokens));
+  const [picked, setPicked] = useState<number | null>(null);
+  const { bars, isWeekly } = useMemo(() => activityBars(daily, range), [daily, range]);
+  const maxTokens = Math.max(1, ...bars.map((bar) => bar.tokens ?? 0));
+  const highest = bars.findIndex((bar) => bar.tokens === maxTokens);
+  const read = Math.min(picked ?? highest, bars.length - 1);
 
-  if (bars.length === 0 || !bars.some((day) => day.tokens > 0)) {
-    return (
-      <div className="flex h-14 items-center justify-center rounded-lg border border-dashed border-gray-200 text-[11px] text-gray-400 dark:border-gray-800 dark:text-gray-500">
-        {t("Daily activity unavailable")}
-      </div>
-    );
+  if (highest < 0) {
+    return <p className="flex min-h-24 items-center text-sm text-gray-300">{t("Daily activity unavailable")}</p>;
   }
 
+  const day = formatDateLabel(bars[read].date);
+  const label = isWeekly ? t("Week of {0}", day) : day;
+  const value = bars[read].tokens === null ? t("No report for this day") : formatTokens(bars[read].tokens);
+
   return (
-    <div className="rounded-lg border border-gray-200 bg-white px-3 pb-3 pt-2 dark:border-gray-800 dark:bg-gray-950/40">
-      <div className="mb-2 flex items-center justify-between text-[11px]">
-        <span className="font-medium text-gray-600 dark:text-gray-300">{t("Token activity")}</span>
-        <div className="flex items-center gap-2">
-          <span className="text-gray-400 dark:text-gray-500">{activityRangeLabel(range)}</span>
-          <Select
-            compact
-            value={range}
-            onChange={(event) => {
-              const value = event.target.value;
-              setRange(value === "all" ? "all" : (Number(value) as ActivityRange));
-            }}
-            className="h-6 rounded-md border border-gray-200 bg-gray-50 text-[11px] text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
-            aria-label={t("Token activity range")}
-          >
-            {ACTIVITY_RANGE_OPTIONS.map((option) => (
-              <option key={option.label} value={option.value}>
-                {t(option.label)}
-              </option>
-            ))}
-          </Select>
+    <div className="flex flex-1 flex-col">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div>
+          <h3 className="text-sm text-gray-300">{isWeekly ? t("Tokens per week") : t("Tokens per day")}</h3>
+          <p className="mt-0.5 text-lg"><span className="num font-bold">{value}</span> <span className="text-gray-200">{label}</span></p>
+        </div>
+        <div role="group" aria-label={t("Token activity range")} className="flex rounded-lg bg-black/35 p-1">
+          {ACTIVITY_RANGE_OPTIONS.map((option) => (
+            <button key={option.label} type="button" aria-pressed={range === option.value} title={activityRangeLabel(option.value)}
+              onClick={() => { setRange(option.value); setPicked(null); }}
+              className={`btn min-h-8 ${range === option.value ? "btn-white" : "btn-field"}`}>
+              {t(option.label)}
+            </button>
+          ))}
         </div>
       </div>
-      <div
-        className="relative grid h-14 grid-flow-col auto-cols-fr items-end gap-px sm:gap-1"
-        onMouseLeave={() => setHoveredDate(null)}
-      >
-        {bars.map((day) => {
-          const height = day.tokens > 0 ? Math.max(8, Math.round((day.tokens / maxTokens) * 52)) : 3;
-          const isEmpty = day.tokens === 0;
-          const maxWidth = rangeDays > 90 ? "max-w-1.5" : rangeDays > 45 ? "max-w-2" : "max-w-3";
-          const isHovered = hoveredDate === day.date;
-          return (
-            <div
-              key={day.date}
-              className="relative flex h-14 items-end justify-center"
-              onMouseEnter={() => setHoveredDate(day.date)}
-            >
-              {isHovered && (
-                <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 min-w-max -translate-x-1/2 rounded-md bg-gray-950 px-2 py-1 text-[11px] text-white shadow-lg dark:bg-gray-100 dark:text-gray-950">
-                  {formatDateLabel(day.date)} · {formatTokens(day.tokens)}
-                </div>
-              )}
-              <div
-                className={`w-full ${maxWidth} rounded-t transition-colors ${
-                  isEmpty
-                    ? "bg-gray-200 dark:bg-gray-800"
-                    : "bg-blue-500 hover:bg-blue-400"
-                }`}
-                style={{ height }}
-              />
-            </div>
-          );
-        })}
+      <div className="tide mt-3" onPointerLeave={() => setPicked(null)}
+        onPointerMove={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          setPicked(Math.max(0, Math.min(bars.length - 1, Math.floor((event.clientX - box.left) / box.width * bars.length))));
+        }}>
+        {bars.map((bar, index) => (
+          <span key={bar.date} className="tide-slot" data-read={index === read ? "" : undefined}>
+            {bar.tokens === null
+              ? <span className="tide-gap" />
+              : <span className="tide-bar" style={{ height: bar.tokens === 0 ? "2px" : `${Math.max(2, bar.tokens / maxTokens * 100)}%` }} />}
+          </span>
+        ))}
+        <input type="range" className="tide-read" min={0} max={bars.length - 1} value={read}
+          aria-label={isWeekly ? t("Tokens per week") : t("Tokens per day")} aria-valuetext={`${label}, ${value}`}
+          onChange={(event) => setPicked(Number(event.target.value))} />
+      </div>
+      <div className="mt-1.5 flex justify-between text-sm text-gray-300">
+        <span>{formatDateLabel(bars[0].date)}</span>
+        <span>{formatDateLabel(bars[bars.length - 1].date)}</span>
       </div>
     </div>
   );
@@ -259,11 +243,11 @@ function DetailPanel({
     <details
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
-      className="rounded-lg border border-gray-200 bg-gray-50 transition-colors dark:border-gray-800 dark:bg-gray-950/50"
+      className="border-t border-white/15"
     >
-      <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2 text-[12px] font-semibold text-gray-700 transition-colors hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-900">
+      <summary className="flex cursor-pointer list-none items-center justify-between py-3 text-sm font-semibold">
         {t("More usage details")}
-        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-white text-gray-500 transition-colors dark:bg-gray-900 dark:text-gray-400">
+        <span className="flex h-6 w-6 items-center justify-center text-gray-300">
           <svg
             className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`}
             viewBox="0 0 20 20"
@@ -278,35 +262,35 @@ function DetailPanel({
           </svg>
         </span>
       </summary>
-      <div className="grid gap-3 border-t border-gray-200 p-3 dark:border-gray-800 sm:grid-cols-2">
-        <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+      <div className="grid gap-x-10 gap-y-4 pb-2 sm:grid-cols-2">
+        <dl className="grid grid-cols-3 gap-4 sm:col-span-2">
           <StatTile label={t("Last 30 days")} value={formatTokens(thirtyDayTokens)} sub={t("reported")} />
           <StatTile label={t("Longest task")} value={formatDuration(summary.longest_task_seconds)} />
           <StatTile label={t("Longest streak")} value={`${formatNumber(summary.longest_streak_days)} ${t("days")}`} />
-        </div>
+        </dl>
 
         {hasActivity && (
           <div className="space-y-1.5">
-            <div className="mb-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+            <div className="mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300">
               {t("Activity insights")}
             </div>
-            <div className="flex justify-between gap-2 text-[11px]">
-              <span className="text-gray-500 dark:text-gray-400">{t("Fast mode")}</span>
+            <div className="flex justify-between gap-2 text-xs">
+              <span className="text-gray-300">{t("Fast mode")}</span>
               <span className="text-gray-800 dark:text-gray-100">{formatPercent(activity.fast_mode_percent)}</span>
             </div>
-            <div className="flex justify-between gap-2 text-[11px]">
-              <span className="text-gray-500 dark:text-gray-400">{t("Reasoning")}</span>
+            <div className="flex justify-between gap-2 text-xs">
+              <span className="text-gray-300">{t("Reasoning")}</span>
               <span className="text-gray-800 dark:text-gray-100">
                 {activity.reasoning_effort ?? "--"}
                 {activity.reasoning_effort_percent !== null && ` · ${formatPercent(activity.reasoning_effort_percent)}`}
               </span>
             </div>
-            <div className="flex justify-between gap-2 text-[11px]">
-              <span className="text-gray-500 dark:text-gray-400">{t("Skills explored")}</span>
+            <div className="flex justify-between gap-2 text-xs">
+              <span className="text-gray-300">{t("Skills explored")}</span>
               <span className="text-gray-800 dark:text-gray-100">{formatNumber(activity.skills_explored)}</span>
             </div>
-            <div className="flex justify-between gap-2 text-[11px]">
-              <span className="text-gray-500 dark:text-gray-400">{t("Total threads")}</span>
+            <div className="flex justify-between gap-2 text-xs">
+              <span className="text-gray-300">{t("Total threads")}</span>
               <span className="text-gray-800 dark:text-gray-100">{formatNumber(activity.total_threads)}</span>
             </div>
           </div>
@@ -314,7 +298,7 @@ function DetailPanel({
 
         {topInvocations.length > 0 && (
           <div className="space-y-1.5">
-            <div className="mb-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+            <div className="mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300">
               {t("Most used plugins")}
             </div>
             {topInvocations.slice(0, 5).map((invocation) => (
@@ -333,11 +317,11 @@ function DetailPanel({
 function InvocationRow({ invocation }: { invocation: AccountTopInvocation }) {
   const prefix = invocation.kind === "plugin" ? "@" : "$";
   return (
-    <div className="flex items-center justify-between gap-2 text-[11px]">
+    <div className="flex items-center justify-between gap-2 text-xs">
       <span className="min-w-0 truncate text-gray-700 dark:text-gray-200">
         {prefix}{invocation.display_name}
       </span>
-      <span className="shrink-0 text-gray-500 dark:text-gray-400">
+      <span className="shrink-0 text-gray-300">
         {formatNumber(invocation.usage_count)} {t("runs")}
       </span>
     </div>
@@ -412,27 +396,28 @@ export function AccountUsageStats({
 
   const currentStats = stats?.account_id === accountId ? stats : null;
   const generatedAt = currentStats ? formatGeneratedAt(currentStats.generated_at) : "";
-  const todayTokens = currentStats ? sumDays(currentStats.daily, 1) : null;
+  const hasToday = !!currentStats?.daily.some((day) => day.date === dayKey(0));
+  const todayTokens = currentStats && hasToday ? sumDays(currentStats.daily, 1) : null;
   const sevenDayTokens = currentStats ? sumDays(currentStats.daily, 7) : null;
   const thirtyDayTokens = currentStats ? sumDays(currentStats.daily, 30) : null;
 
   if (!open) return null;
 
   return (
-    <div className="mt-4 border-t border-gray-200 pt-3 dark:border-gray-800">
-      <div>
+    <div className="flex flex-1 flex-col">
+      <div className="flex flex-1 flex-col">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <p className="truncate text-[11px] text-gray-500 dark:text-gray-400">
+          <p className="truncate text-xs text-gray-300">
             {currentStats?.stats_as_of ? `${t("Stats as of")} ${currentStats.stats_as_of}` : currentStats?.source ?? t("ChatGPT backend")}
             {generatedAt && ` · ${t("updated")} ${generatedAt}`}
           </p>
           <button
             onClick={() => void loadStats()}
             disabled={loading || !enabled}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-600 transition-colors hover:bg-gray-200 disabled:opacity-50 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
+            className="btn btn-icon btn-quiet"
             title={t("Refresh usage stats")}
           >
-            <span className={loading ? "inline-block animate-spin" : ""}>↻</span>
+            <Icon name="refresh" className={`size-4 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
 
@@ -443,14 +428,14 @@ export function AccountUsageStats({
             ))}
           </div>
         ) : currentStats?.available ? (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          <div className="flex flex-1 flex-col gap-5">
+            <dl className="grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-5">
               <StatTile label={t("Lifetime")} value={formatTokens(currentStats.summary.lifetime_tokens)} sub="tokens" />
-              <StatTile label={t("Today")} value={formatTokens(todayTokens)} sub={t("reported")} />
+              <StatTile label={t("Today")} value={hasToday ? formatTokens(todayTokens) : t("No report yet")} sub={t("reported")} />
               <StatTile label={t("Last 7 days")} value={formatTokens(sevenDayTokens)} sub={t("reported")} />
               <StatTile label={t("Current streak")} value={`${formatNumber(currentStats.summary.current_streak_days)} ${t("days")}`} />
-              <StatTile label={t("Peak day")} value={formatTokens(currentStats.summary.peak_daily_tokens)} sub="tokens" />
-            </div>
+              <StatTile label={t("All-time peak")} value={formatTokens(currentStats.summary.peak_daily_tokens)} sub="tokens" />
+            </dl>
 
             <TokenActivity daily={currentStats.daily} />
 

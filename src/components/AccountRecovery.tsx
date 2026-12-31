@@ -98,7 +98,7 @@ export function AccountRecovery({ error, onReload }: Props) {
         )}
         {damaged && preview && !failure && (
           <button
-            className="rounded-lg bg-gray-900 px-3 py-2 font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200 disabled:opacity-50"
+            className="btn btn-solid px-5"
             disabled={busy}
             onClick={() => confirming ? void restore() : setConfirming(true)}
           >

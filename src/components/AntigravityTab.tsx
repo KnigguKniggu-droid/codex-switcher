@@ -6,6 +6,7 @@ import type { useCodexClosePreference } from "../hooks/useCodexClosePreference";
 import { antigravityUsage } from "../lib/antigravity";
 import { invokeBackend, openExternalUrl } from "../lib/platform";
 import { CloseAppDialog } from "./CloseAppDialog";
+import { Icon } from "./Icon";
 import { MaskIcon } from "./MaskIcon";
 import { UsageBar } from "./UsageBar";
 
@@ -107,31 +108,31 @@ export function AntigravityTab({
   if (isInstalled === null && !error) return closeDialog || null;
   if (isInstalled === false) {
     return (
-      <div className="py-20 text-center">
+      <div className="flex min-h-[calc(var(--s)+9rem)] flex-col items-start justify-end">
         {closeDialog}
-        <h2 className="mb-2 text-xl font-semibold text-gray-900 dark:text-gray-100">
+        <h2 className="verdict mb-2">
           {t("Antigravity CLI is not installed")}
         </h2>
-        <p className="mx-auto mb-6 max-w-md text-gray-500 dark:text-gray-400">
-          {t("This tab works through agy, Google's own command line tool. Install it, then check again.")}
+        <p className="mb-5 max-w-lg text-pretty">
+          {t("This tab needs Google's Antigravity command line tool. Install it, then check again.")}
         </p>
-        <div className="flex justify-center gap-2">
+        <div className="flex gap-2">
           <button
             onClick={() => void openExternalUrl(INSTALL_URL)}
-            className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200"
+            className="btn btn-solid min-h-12 px-6 text-base"
           >
             {t("How to install")}
           </button>
           <button
             onClick={() => void checkInstalled()}
-            className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            className="btn btn-line min-h-12 px-5"
           >
             {t("Check again")}
           </button>
           {auto?.enabled && (
             <button
               onClick={() => void changeAuto({ enabled: false })}
-              className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+              className="btn btn-line min-h-12 px-5"
             >
               {t("Turn off auto warm-up")}
             </button>
@@ -142,12 +143,11 @@ export function AntigravityTab({
   }
 
   return (
-    <section className="rounded-xl border border-emerald-400 bg-white p-5 shadow-sm dark:bg-gray-900">
+    <section className="max-w-3xl pb-6 pt-[calc(var(--s)*0.82)]">
       {closeDialog}
       <div className="mb-3 flex min-w-0 items-center gap-2">
-        <span className="h-2 w-2 shrink-0 rounded-full bg-green-500" />
         <h3
-          className={`min-w-0 flex-1 truncate font-semibold text-gray-900 dark:text-gray-100 ${isMasked && quota?.email ? "select-none blur-sm" : ""}`}
+          className={`min-w-0 flex-1 truncate text-xl font-semibold ${isMasked && quota?.email ? "select-none blur-sm" : ""}`}
         >
           {quota?.email ?? t("Account signed in to Antigravity")}
         </h3>
@@ -155,16 +155,16 @@ export function AntigravityTab({
           <button
             onClick={readQuota}
             disabled={running !== null}
-            className="p-1 text-gray-400 transition-colors hover:text-gray-600 disabled:opacity-50 dark:text-gray-500 dark:hover:text-gray-300"
+            className="btn btn-icon btn-quiet"
             title={t("Refresh usage")}
           >
-            <span className={`inline-block h-4 w-4 text-base leading-none ${running === "quota" ? "animate-spin" : ""}`}>↻</span>
+            <Icon name="refresh" className={`size-4.5 ${running === "quota" ? "animate-spin" : ""}`} />
           </button>
         )}
         {quota?.email && (
           <button
             onClick={onToggleMask}
-            className="p-1 text-gray-400 transition-colors hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+            className="btn btn-icon btn-quiet"
             title={isMasked ? t("Show info") : t("Hide info")}
           >
             <MaskIcon masked={isMasked} />
@@ -178,28 +178,21 @@ export function AntigravityTab({
         </div>
       )}
       {error && (
-        <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-300">
+        <p role="alert" className="mt-3 text-sm text-white">
           {error}
         </p>
       )}
 
-      <p className="mb-3 text-xs text-gray-400 dark:text-gray-500">
+      <p className="mb-3 text-xs text-gray-200">
         {quota ? t("Last updated: {0}", formatClock(new Date(quota.read_at * 1000))) : t("Usage not read yet")}
       </p>
 
       <div className="mt-3 flex gap-2">
-        {quota ? (
-          <button
-            disabled
-            className="flex-1 cursor-default rounded-lg border border-gray-200 bg-gray-100 px-4 py-2 text-sm font-medium text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
-          >
-            {t("✓ Active")}
-          </button>
-        ) : (
+        {quota ? null : (
           <button
             onClick={readQuota}
             disabled={running !== null}
-            className="flex-1 rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200"
+            className="btn btn-solid min-h-12 px-6 text-base"
           >
             {running === "quota" ? t("Reading...") : t("Read usage")}
           </button>
@@ -215,26 +208,22 @@ export function AntigravityTab({
                 : t("Send one short message for each chosen group whose 5h window is closed")
           }
           aria-label={t("Warm up")}
-          className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 transition-colors hover:bg-amber-100 disabled:opacity-50 dark:bg-amber-900/20 dark:text-amber-300 dark:hover:bg-amber-900/40"
+          className="btn btn-line"
         >
-          <span className={running === "warmup" ? "animate-pulse" : ""}>⚡</span>
+          <Icon name="bolt" className={`size-4.5 ${running === "warmup" ? "animate-pulse" : ""}`} />{t("Warm up")}
         </button>
         <button
           onClick={antigravity.toggleAuto}
           disabled={!antigravity.canToggleAuto}
           aria-pressed={!!auto?.enabled}
           title={auto?.enabled ? t("Disable auto warm-up") : t("Enable auto warm-up")}
-          className={`whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors disabled:opacity-60 ${
-            auto?.enabled
-              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300"
-              : "bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-          }`}
+          className="btn btn-quiet"
         >
-          ♻ {auto?.enabled ? "on" : "off"}
+          <Icon name="repeat" />{t("Auto warm-up")} {auto?.enabled ? t("on") : t("off")}
         </button>
       </div>
       {auto?.enabled && (
-        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+        <p className="mt-3 text-xs text-gray-200">
           {auto.problem ? t("Auto warm-up is waiting: {0}. ", auto.problem) : ""}
           {auto.next_at
             ? t("Next auto warm-up check: {0}", new Date(auto.next_at * 1000).toLocaleString([], { weekday: "short", ...clockOptions() }))
@@ -252,16 +241,16 @@ export function AntigravityTab({
           checked={warmsPartner}
           onChange={(e) => void changeAuto({ withPartner: e.target.checked, email: quota?.email })}
           disabled={!auto || !quota?.email || running === "warmup" || isAutoElsewhere}
-          className="mt-0.5 h-4 w-4 accent-amber-600"
+          className="mt-0.5 h-4 w-4"
         />
         <span>
           {t("Also warm up the Claude and GPT models inside Antigravity")}
-          <span className="block text-xs text-gray-500 dark:text-gray-400">
+          <span className="block text-xs text-gray-200">
             {t("Not your accounts in the Claude and Codex tabs. A message used about 1% of the weekly Claude & GPT quota in Antigravity when tried.")}
           </span>
         </span>
       </label>
-      <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+      <p className="mt-3 text-xs text-gray-200">
         {t("This tab runs Google's agy with the account signed in to Antigravity.")}{" "}
         {mayReadAlone
           ? t("While it is open, the usage is read every 5 minutes.")

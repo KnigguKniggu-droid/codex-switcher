@@ -92,6 +92,8 @@ interface SettingsModalProps {
   onAutoResumeSessionsChange: (value: boolean) => void;
   autoSwitchEnabled: boolean;
   onAutoSwitchEnabledChange: (value: boolean) => void;
+  theme: "light" | "dark";
+  onThemeChange: (theme: "light" | "dark") => void;
   onClose: () => void;
 }
 
@@ -105,6 +107,8 @@ export function SettingsModal({
   onAutoResumeSessionsChange,
   autoSwitchEnabled,
   onAutoSwitchEnabledChange,
+  theme,
+  onThemeChange,
   onClose,
 }: SettingsModalProps) {
   const language = useLanguage();
@@ -227,12 +231,23 @@ export function SettingsModal({
 
   return (
     <Modal labelledBy="settings-title" onCancel={saving ? undefined : onClose}>
-      <div className="flex max-h-[min(90dvh,48rem)] flex-col">
-        <div className="shrink-0 px-5 py-3 border-b border-gray-100 dark:border-gray-800">
-          <h2 id="settings-title" className="text-lg font-semibold text-gray-900 dark:text-gray-100">{t("Settings")}</h2>
+      <div className="flex max-h-[calc(100dvh-1.5rem)] flex-col">
+        <div className="shrink-0 px-6 pb-2 pt-5">
+          <h2 id="settings-title" className="text-3xl font-bold tracking-[-0.022em] text-gray-900 dark:text-gray-100">{t("Settings")}</h2>
         </div>
         <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-5 [overflow-wrap:anywhere]">
-          <SectionHeading>{t("General Settings")}</SectionHeading>
+          <SectionHeading>{t("General")}</SectionHeading>
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0"><span id="theme-label" className="text-sm font-medium">{t("Appearance")}</span><p className="text-xs text-gray-500 dark:text-gray-400">{t("Light changes menus and dialogs")}</p></div>
+            <div role="group" aria-labelledby="theme-label" className="flex rounded-lg bg-gray-100 p-1 dark:bg-gray-800">
+              {(["light", "dark"] as const).map((mode) => (
+                <button key={mode} type="button" aria-pressed={theme === mode} onClick={() => onThemeChange(mode)}
+                  className={`btn min-h-8 ${theme === mode ? "btn-solid" : "text-gray-700 dark:text-gray-200"}`}>
+                  {(mode === "dark" ? t("☾ Dark") : t("☀ Light")).slice(2)}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="grid gap-3 min-[500px]:grid-cols-2">
             <div className="min-w-0 space-y-1.5">
               <label htmlFor="ui-language" className="block text-sm font-medium text-gray-900 dark:text-gray-100">{t("Language")}</label>
@@ -268,11 +283,11 @@ export function SettingsModal({
             <>
               {displaySettings ? (
                 <>
-                  <div className="grid gap-x-3 gap-y-1 min-[500px]:grid-cols-2">
-                    <label className="flex min-h-8 items-center gap-2 text-sm text-gray-900 dark:text-gray-100">
+                  <div className="space-y-1">
+                    <label className="flex min-h-8 flex-row-reverse items-center justify-between gap-4 text-sm text-gray-900 dark:text-gray-100">
                       <input
                         type="checkbox"
-                        className="h-4 w-4 shrink-0 accent-orange-600"
+                        className="switch"
                         checked={displaySettings.launch_at_login === true}
                         disabled={saving || displaySettings.launch_at_login === null}
                         aria-describedby={displaySettings.launch_at_login === null || error === "launch" ? "launch-note" : undefined}
@@ -280,10 +295,10 @@ export function SettingsModal({
                       />
                       {t("Launch at login")}
                     </label>
-                    <label className="flex min-h-8 items-center gap-2 text-sm text-gray-900 dark:text-gray-100">
+                    <label className="flex min-h-8 flex-row-reverse items-center justify-between gap-4 text-sm text-gray-900 dark:text-gray-100">
                       <input
                         type="checkbox"
-                        className="h-4 w-4 shrink-0 accent-orange-600"
+                        className="switch"
                         checked={displaySettings.start_minimized}
                         disabled={saving}
                         aria-describedby={error === "minimized" ? "minimized-note" : undefined}
@@ -291,6 +306,12 @@ export function SettingsModal({
                       />
                       {t("Start minimized to tray")}
                     </label>
+                    <div className="col-span-full pt-2">
+                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{t("Keyboard shortcuts")}</p>
+                      <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                        {t("Press Ctrl+1 to switch to the first account in the list, Ctrl+2 for the second, and so on.")}
+                      </p>
+                    </div>
                     {displaySettings.launch_at_login === null ? (
                       <p id="launch-note" className="col-span-full text-xs text-amber-800 dark:text-amber-300">
                         {t("Launch at login is unavailable on this system.")}
@@ -360,26 +381,26 @@ export function SettingsModal({
                             <option value="tab">{t("Selected tab")}</option>
                           </Select>
                           {trayTitle.follows_tab ? (
-                            <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                            <label className="flex flex-row-reverse items-center justify-between gap-4 text-sm text-gray-700 dark:text-gray-200">
                               <input
                                 type="checkbox"
                                 checked={!trayTitle.hides_tab_name}
                                 disabled={saving}
                                 onChange={(event) => changeTrayTitle({ hides_tab_name: !event.target.checked })}
-                                className="h-4 w-4 accent-orange-600"
+                                className="switch"
                               />
                               {t("Show the app name (GPT, CLD, AGY)")}
                             </label>
                           ) : (
                             <div className="flex flex-wrap gap-x-5 gap-y-2">
                               {displaySettings.tray_apps.map((app) => (
-                                <label key={app} className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                                <label key={app} className="flex items-center gap-2 text-sm">
                                   <input
                                     type="checkbox"
                                     checked={!trayTitle.hidden_apps.includes(app)}
                                     disabled={saving}
                                     onChange={() => changeTrayTitle({ hidden_apps: toggleTrayApp(trayTitle.hidden_apps, app) })}
-                                    className="h-4 w-4 accent-orange-600"
+                                    className="switch"
                                   />
                                   {PROVIDER_LABELS[app]}
                                 </label>
@@ -422,19 +443,19 @@ export function SettingsModal({
                 <div className="min-w-0 flex-[1_1_12rem]">
                   <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{t("App updates")}</p>
                   <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {appVersion ? `${t("Version")} v${appVersion}. ` : ""}{t("Checks automatically on launch and every 6 hours.")}
+                    {appVersion ? `${t("Version")} v${appVersion}. ` : ""}{t("This copy has its own fixes and design. Official updates would replace them, so none install by themselves.")}
                   </p>
                 </div>
                 <button type="button" onClick={handleCheckForUpdates}
-                  className="shrink-0 rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-2 text-xs font-medium text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800">
-                  {t("Check for Updates")}
+                  className="btn btn-line">
+                  {t("Check for updates")}
                 </button>
               </div>
             </>
           )}
           {tab === "codex" && (
             <>
-              <SectionHeading>{t("Codex Settings")}</SectionHeading>
+              <SectionHeading>{"Codex"}</SectionHeading>
               <CloseSettings
                 appName="Codex"
                 choices={codex}
@@ -443,8 +464,8 @@ export function SettingsModal({
               />
               {desktop && /Windows/i.test(navigator.userAgent) && (
                 <>
-                  <label className="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-gray-100">
-                    <input type="checkbox" checked={keepMinimized} onChange={(event) => saveKeepMinimized(event.target.checked)} className="h-4 w-4 accent-orange-600" />
+                  <label className="flex flex-row-reverse items-center justify-between gap-4 text-sm font-medium text-gray-900 dark:text-gray-100">
+                    <input type="checkbox" checked={keepMinimized} onChange={(event) => saveKeepMinimized(event.target.checked)} className="switch" />
                     {t("Keep Codex minimized on restart")}
                   </label>
                   <p className="text-sm text-gray-500 dark:text-gray-400">
@@ -453,30 +474,32 @@ export function SettingsModal({
                   {minimizedError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{t("Could not save the minimized window preference.")}</p>}
                 </>
               )}
-              <label className="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-gray-100">
+              <label className="flex flex-row-reverse items-center justify-between gap-4 text-sm font-medium text-gray-900 dark:text-gray-100">
                 <input
                   type="checkbox"
                   checked={autoResumeSessions}
                   onChange={(event) => onAutoResumeSessionsChange(event.target.checked)}
-                  className="h-4 w-4 accent-orange-600"
+                  className="switch"
                 />
                 {t("Auto-resume interrupted conversations after switching")}
               </label>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                {t("With desktop reopening enabled, continue recent quota-stopped conversations after switching. On macOS and Windows, also continue running chats interrupted by the restart. Finished chats and chats waiting for input are left alone. Switcher checks that each continuation starts.")}
-              </p>
-              <label className="flex items-start gap-2 text-sm font-medium text-gray-900 dark:text-gray-100">
-                <input type="checkbox" checked={autoSwitchEnabled} onChange={(event) => onAutoSwitchEnabledChange(event.target.checked)} disabled={!desktop} className="mt-0.5 h-4 w-4 shrink-0 accent-orange-600" />
+              <details className="text-sm text-gray-600 dark:text-gray-300">
+                <summary className="w-fit underline underline-offset-4">{t("How this works")}</summary>
+                <p className="mt-2 text-pretty">{t("With desktop reopening enabled, continue recent quota-stopped conversations after switching. On macOS and Windows, also continue running chats interrupted by the restart. Finished chats and chats waiting for input are left alone. Switcher checks that each continuation starts.")}</p>
+              </details>
+              <label className="flex flex-row-reverse items-center justify-between gap-4 text-sm font-medium text-gray-900 dark:text-gray-100">
+                <input type="checkbox" checked={autoSwitchEnabled} onChange={(event) => onAutoSwitchEnabledChange(event.target.checked)} disabled={!desktop} className="switch" />
                 {t("Auto-switch when the active account runs out of quota")}
               </label>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                {t("While Switcher is running, check once a minute and use the next saved ChatGPT account with confirmed quota. When only supported desktop sessions are running, automatically close and reopen Codex (even if manual reopening is off) and resume interrupted conversations when enabled above. Use graceful closing unless force close is selected above; unsaved work may be lost. Codex extensions in VS Code and Antigravity are also interrupted after a switch. Pause five minutes after a switch or error.")}
-              </p>
+              <details className="text-sm text-gray-600 dark:text-gray-300">
+                <summary className="w-fit underline underline-offset-4">{t("How this works")}</summary>
+                <p className="mt-2 text-pretty">{t("While Switcher is running, check once a minute and use the next saved ChatGPT account with confirmed quota. When only supported desktop sessions are running, automatically close and reopen Codex (even if manual reopening is off) and resume interrupted conversations when enabled above. Use graceful closing unless force close is selected above; unsaved work may be lost. Codex extensions in VS Code and Antigravity are also interrupted after a switch. Pause five minutes after a switch or error.")}</p>
+              </details>
             </>
           )}
           {tab === "claude" && canCloseApps && (
             <>
-              <SectionHeading>{t("Claude Settings")}</SectionHeading>
+              <SectionHeading>{"Claude"}</SectionHeading>
               <CloseSettings
                 appName="Claude"
                 choices={claude}
@@ -484,19 +507,20 @@ export function SettingsModal({
                 reopenHint="Applies to Claude Desktop. When switching accounts, it reopens after the switch succeeds."
                 canFollowCodex
               />
-              <label className="flex items-start gap-2 text-sm font-medium text-gray-900 dark:text-gray-100">
-                <input type="checkbox" checked={carryChats} onChange={(event) => saveCarryChats(event.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-orange-600" />
+              <label className="flex flex-row-reverse items-center justify-between gap-4 text-sm font-medium text-gray-900 dark:text-gray-100">
+                <input type="checkbox" checked={carryChats} onChange={(event) => saveCarryChats(event.target.checked)} className="switch" />
                 {t("Keep Claude Code chats when switching Claude accounts")}
               </label>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                {t("Switching Claude Desktop copies the Code tab's chat list to the account you switch to. Chat titles, project paths and the conversations on this computer from all saved accounts, also of other organizations, are then available there. Turning this off stops further copies and leaves the existing ones.")}
-              </p>
+              <details className="text-sm text-gray-600 dark:text-gray-300">
+                <summary className="w-fit underline underline-offset-4">{t("How this works")}</summary>
+                <p className="mt-2 text-pretty">{t("Switching Claude Desktop copies the Code tab's chat list to the account you switch to. Chat titles, project paths and the conversations on this computer from all saved accounts, also of other organizations, are then available there. Turning this off stops further copies and leaves the existing ones.")}</p>
+              </details>
               {carryChatsError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{t("Could not save the Claude chat preference.")}</p>}
             </>
           )}
           {tab === "antigravity" && canCloseApps && (
             <>
-              <SectionHeading>{t("Antigravity Settings")}</SectionHeading>
+              <SectionHeading>{"Antigravity"}</SectionHeading>
               <CloseSettings
                 appName="Antigravity"
                 choices={{ close: antigravityClose }}
@@ -512,7 +536,7 @@ export function SettingsModal({
           )}
         </div>
         <div className="flex shrink-0 justify-end px-5 py-3 border-t border-gray-100 dark:border-gray-800">
-          <button onClick={onClose} disabled={saving} className="px-4 py-2 text-sm font-medium rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 disabled:opacity-50">{t("Done")}</button>
+          <button onClick={onClose} disabled={saving} className="btn btn-solid px-5">{t("Done")}</button>
         </div>
       </div>
     </Modal>

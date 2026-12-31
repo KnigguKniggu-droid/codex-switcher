@@ -38,7 +38,7 @@ test("standard Claude windows are not repeated alongside model limits", () => {
       { id: "seven_day_opus", label: "7d Opus", used_percent: 3, window_minutes: 10080 },
     ],
   } as UsageInfo);
-  assert.deepEqual(result.map(row => row.label), ["Session", "Weekly", "7d Opus"]);
+  assert.deepEqual(result.map(row => row.label), ["5-hour", "Weekly", "7d Opus"]);
 });
 
 test("tray and account cards distinguish a due reset from a countdown", () => {

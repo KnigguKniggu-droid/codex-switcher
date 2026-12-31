@@ -27,7 +27,7 @@ export function formatUsageError(error: string): { title: string; message: strin
   if (/error sending request|operation timed out|connection refused|dns error|token refresh returned an invalid or expired id_token|refresh response did not include id_token|failed to parse token refresh response|\b401\b/i.test(error)) {
     return {
       title: "Usage check unsuccessful",
-      message: "This request failed without proving that the saved login is invalid. Retry before re-authenticating.",
+      message: "The server could not be reached. Your saved login may still be fine.",
     };
   }
   return { title: "Usage unavailable", message: error };

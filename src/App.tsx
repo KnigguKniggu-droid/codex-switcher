@@ -1,3 +1,4 @@
+import { Menu } from "./components/Menu";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { t } from "./i18n";
 import { switchNeedsLogin, retryRenewedSwitch, type PendingSwitch } from "./lib/switchRetry";
@@ -27,7 +28,6 @@ import { AccountCard, AddAccountModal, UpdateChecker, WindowResizeBorders } from
 import { AntigravityTab } from "./components/AntigravityTab";
 import { BetaBadge } from "./components/BetaBadge";
 import { CloseAppDialog } from "./components/CloseAppDialog";
-import { MaskIcon } from "./components/MaskIcon";
 import { ProviderTabView } from "./components/ProviderTabView";
 import { WarmupActions } from "./components/WarmupActions";
 import type { AccountInfo, CodexProcessInfo, DockDisplayMode, ExternalProvider, ProviderTab, ProviderWarmupSummary, UsageInfo, WarmupOutcome } from "./types";
@@ -48,6 +48,12 @@ import {
 import { useWarmupPolicy } from "./hooks/useWarmupPolicy";
 import { getAutoWarmupWindowKind } from "./lib/autoWarmupPolicy";
 import { readProviderMaskedIds, toggleAllMasks, writeProviderMaskedIds } from "./lib/providerMasks";
+import { Icon } from "./components/Icon";
+import { shortName } from "./lib/accountName";
+import { remaining, tightestWindow, usageTone } from "./lib/usageTone";
+import { Scene } from "./components/Scene";
+import { useIsScrolled } from "./hooks/useIsScrolled";
+import { findActive } from "./lib/providerSides";
 import { getTauriWindow } from "./lib/tauriWindow";
 import { finishSessionRecovery, readAutoResumeSessions, writeAutoResumeSessions, type RecoveryState } from "./lib/sessionRecovery";
 import "./App.css";
@@ -102,7 +108,7 @@ interface ListState {
   searchQuery: string | null;
   sort: AccountSort;
 }
-const INITIAL_LIST_STATE: ListState = { searchQuery: null, sort: "deadline_asc" };
+const INITIAL_LIST_STATE: ListState = { searchQuery: null, sort: "best_first" };
 
 function App() {
   const {
@@ -127,6 +133,8 @@ function App() {
     saveAccountMask,
   } = useAccounts();
 
+  const [peekId, setPeekId] = useState<string>();
+  const peekTimer = useRef(0);
   const [onlyAppTab, setOnlyAppTab] = useState<ProviderTab | null>(null);
   const [pickedTab, setActiveProvider] = useState<ProviderTab | null>(null);
   const activeProvider = pickedTab ?? onlyAppTab ?? "codex";
@@ -188,6 +196,8 @@ function App() {
   const [warmupToast, setWarmupToast] = useState<{
     message: string;
     isError: boolean;
+    /** The account that was active before a switch. */
+    backTo?: string;
   } | null>(null);
   const warmupPolicy = useWarmupPolicy();
   const autoWarmupAllEnabled = warmupPolicy.state?.enabledAll ?? false;
@@ -211,8 +221,6 @@ function App() {
       })),
     [activeProvider]
   );
-  const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
-  const [isNavMenuOpen, setIsNavMenuOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [autoResumeSessions, setAutoResumeSessions] = useState(() => readAutoResumeSessions());
   const [recoveryState, setRecoveryState] = useState<RecoveryState | null>(null);
@@ -220,6 +228,7 @@ function App() {
   const autoSwitchEnabledRef = useRef(autoSwitchEnabled);
   autoSwitchEnabledRef.current = autoSwitchEnabled;
   const [isCompletingForceClose, setIsCompletingForceClose] = useState(false);
+  const isScrolled = useIsScrolled();
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const forceCloseInFlightRef = useRef(false);
   const providerSwitchInFlightRef = useRef(false);
@@ -243,8 +252,6 @@ function App() {
     };
   }, []);
 
-  const actionsMenuRef = useRef<HTMLDivElement | null>(null);
-  const navMenuRef = useRef<HTMLDivElement | null>(null);
   const [themeMode, setThemeMode] = useState<ThemeMode>(readStoredTheme);
   const [isWindowMaximized, setIsWindowMaximized] = useState(false);
   const [closeBehaviorPromptOpen, setCloseBehaviorPromptOpen] = useState(false);
@@ -315,34 +322,6 @@ function App() {
     const interval = setInterval(checkProcesses, 5000);
     return () => clearInterval(interval);
   }, [checkProcesses]);
-
-  useEffect(() => {
-    if (!isActionsMenuOpen) return;
-
-    const handleClickOutside = (event: MouseEvent) => {
-      if (!actionsMenuRef.current) return;
-      if (!actionsMenuRef.current.contains(event.target as Node)) {
-        setIsActionsMenuOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isActionsMenuOpen]);
-
-  useEffect(() => {
-    if (!isNavMenuOpen) return;
-
-    const handleClickOutside = (event: MouseEvent) => {
-      if (!navMenuRef.current) return;
-      if (!navMenuRef.current.contains(event.target as Node)) {
-        setIsNavMenuOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isNavMenuOpen]);
 
   useEffect(() => {
     applyTheme(themeMode);
@@ -466,6 +445,23 @@ function App() {
     setWarmupToast({ message, isError });
     toastTimerRef.current = setTimeout(() => setWarmupToast(null), duration);
   }, []);
+
+  const activeId = accounts.find((account) => account.is_active)?.id;
+  const previousActiveId = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const previousId = previousActiveId.current;
+    if (activeId) previousActiveId.current = activeId;
+    if (!activeId || !previousId || previousId === activeId) return;
+    const active = accountsRef.current.find((account) => account.id === activeId);
+    if (!active || !accountsRef.current.some((account) => account.id === previousId)) return;
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setWarmupToast({
+      message: active.is_masked ? t("Account switched") : t("Now on {0}", shortName(active.name)),
+      isError: false,
+      backTo: previousId,
+    });
+    toastTimerRef.current = setTimeout(() => setWarmupToast(null), 7000);
+  }, [activeId]);
 
   const formatWarmupError = useCallback((err: unknown) => {
     if (!err) return t("Unknown error");
@@ -982,13 +978,7 @@ function App() {
     []
   );
 
-  const headerAutoWarmupLabel = (() => {
-    if (autoWarmupRunningIds.size > 0) return t("Auto warming...");
-    if (autoWarmupAllEnabled) return t("Auto: on");
-    return autoWarmupAccountIds.size > 0 ? t("Auto: custom") : t("Auto: off");
-  })();
-
-  // These events only report progress. The host has already saved the result.
+// These events only report progress. The host has already saved the result.
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let disposed = false;
@@ -1173,6 +1163,27 @@ function App() {
   };
 
   const hasRunningProcesses = processInfo && processInfo.count > 0;
+  // One click: with both choices remembered and no task running, there is nothing left to ask.
+  const confirmSwitchRef = useRef(handleForceCloseConfirm);
+  confirmSwitchRef.current = handleForceCloseConfirm;
+  const canSkipCloseDialog =
+    forceCloseConfirmOpen &&
+    pendingSwitchAccountId !== null &&
+    codexClose.preference !== "ask" &&
+    desktopReopen.preference !== "ask" &&
+    desktopReopen.available &&
+    !desktopReopen.checking;
+  useEffect(() => {
+    if (!canSkipCloseDialog) return;
+    let cancelled = false;
+    void invokeBackend<number>("count_unfinished_codex_tasks")
+      .then((count) => {
+        if (!cancelled && count === 0) void confirmSwitchRef.current();
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [canSkipCloseDialog]);
+
   const pendingSwitchAccount = useMemo(
     () => accounts.find((account) => account.id === pendingSwitchAccountId),
     [accounts, pendingSwitchAccountId]
@@ -1237,252 +1248,23 @@ function App() {
         onRefresh: () => void handleRefresh(),
         isRefreshing,
       };
-  const listControls = {
+  const listSearch = {
     searchQuery: isAccountSearchEnabled ? searchQuery : null,
     onSearchChange: (query: string) => changeListState({ searchQuery: query }),
     sort,
     onSortChange: (next: AccountSort) => changeListState({ sort: next }),
   };
 
-  return (
-    <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
-      <WindowResizeBorders isMaximized={isWindowMaximized} />
-      <header className="sticky [@media(max-height:30rem)]:relative top-0 z-40 border-b border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
-        <div className={isTauriRuntime() ? "flex h-9 items-center bg-white px-3 dark:bg-gray-900" : "hidden"}>
-          <div
-            onMouseDown={handleTitlebarDrag}
-            onDoubleClick={handleTitlebarDoubleClick}
-            className={`h-full flex-1 select-none cursor-default ${isMacOs ? "ml-18 mr-2" : "mr-3"}`}
-          />
-          {isTauriRuntime() && !isMacOs && (
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => {
-                  void getTauriWindow()?.minimize();
-                }}
-                className="flex h-8 w-8 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
-                title={t("Minimize")}
-              >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                  <path d="M5 12h14" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-              </button>
-              <button
-                onClick={() => {
-                  void getTauriWindow()?.toggleMaximize();
-                }}
-                className="flex h-8 w-8 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
-                title={isWindowMaximized ? t("Restore") : t("Maximize")}
-              >
-                {isWindowMaximized ? (
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                    <path d="M9 9h10v10H9z" strokeWidth="2" />
-                    <path d="M5 15V5h10" strokeWidth="2" strokeLinecap="round" />
-                  </svg>
-                ) : (
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                    <rect x="5" y="5" width="14" height="14" strokeWidth="2" />
-                  </svg>
-                )}
-              </button>
-              <button
-                onClick={() => {
-                  void getTauriWindow()?.close();
-                }}
-                className="flex h-8 w-8 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-red-500 hover:text-white dark:text-gray-400 dark:hover:bg-red-500 dark:hover:text-white"
-                title={t("Close")}
-              >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                  <path d="M6 6l12 12M18 6L6 18" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="max-w-5xl mx-auto px-3 sm:px-6 py-3 sm:py-4">
-          <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-[minmax(0,1fr)_max-content] min-[380px]:items-center sm:gap-4">
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100 tracking-tight">
-                    {PROVIDER_LABELS[activeProvider]} Switcher
-                  </h1>
-                  {activeProvider !== "codex" && <BetaBadge />}
-                  {shownApp.count !== undefined && (
-                    <div className="inline-flex items-center gap-1">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs border ${shownApp.count > 0
-                            ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-700"
-                            : "bg-gray-50 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-700"
-                          }`}
-                      >
-                        <span
-                          className={`inline-block w-1.5 h-1.5 rounded-full ${shownApp.count > 0 ? "bg-amber-500" : "bg-gray-400"
-                            }`}
-                        ></span>
-                        <span
-                          title={
-                            shownApp.terminals > 0
-                              ? t("Claude Code in a terminal does not get in the way of a switch and is not closed")
-                              : undefined
-                          }
-                        >
-                          {shownApp.count === 0
-                            ? t("{0} not running", shownApp.name)
-                            : t("{0} {1} running", shownApp.count, shownApp.name)}
-                          {shownApp.terminals > 0 && t(" · {0} in terminal", shownApp.terminals)}
-                        </span>
-                      </span>
-                      {shownApp.count > 0 && (
-                        <button
-                          onClick={shownApp.onClose}
-                          disabled={shownApp.isCloseDisabled}
-                          className="inline-flex items-center rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300 dark:hover:bg-red-900/30"
-                          title={`${t("Close running")} ${shownApp.name} ${t("processes")}`}
-                        >
-                          {t("Close")}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {isTauriRuntime() && shownApp.count === 0 && shownApp.canOpen && (
-                    <button
-                      onClick={shownApp.onOpen}
-                      disabled={shownApp.isOpenDisabled}
-                      className="inline-flex items-center rounded-md border border-green-200 bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700 transition-colors hover:bg-green-100 disabled:opacity-50 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300 dark:hover:bg-green-900/30"
-                      title={`${t("Open")} ${shownApp.name}`}
-                    >
-                      {shownApp.isOpening ? t("Opening...") : `${t("Open")} ${shownApp.name}`}
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-2 shrink-0 md:ml-4 md:w-max md:flex-nowrap">
-              <button
-                onClick={shownApp.onToggleMaskAll}
-                className="flex h-10 w-10 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition-colors hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 shrink-0"
-                title={shownApp.allMasked ? t("Show all account names and emails") : t("Hide all account names and emails")}
-              >
-                <MaskIcon masked={shownApp.allMasked} />
-              </button>
-              <button
-                onClick={shownApp.onRefresh}
-                disabled={shownApp.isRefreshing || (isAntigravity && (!antigravity.isInstalled || antigravity.running !== null))}
-                className="flex h-10 w-10 items-center justify-center rounded-lg bg-gray-100 text-gray-700 transition-colors hover:bg-gray-200 disabled:opacity-50 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 shrink-0"
-                title={shownApp.isRefreshing ? t("Refreshing all usage") : t("Refresh all usage")}
-              >
-                <span className={shownApp.isRefreshing ? "animate-spin inline-block" : ""}>↻</span>
-              </button>
-              {isAccountSearchEnabled && (
-                <button
-                  onClick={() => changeListState({ searchQuery: searchQuery === null ? "" : null })}
-                  className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors shrink-0 ${
-                    searchQuery !== null
-                      ? "bg-gray-900 text-white hover:bg-gray-800 dark:bg-black dark:text-gray-100 dark:hover:bg-gray-800"
-                      : "bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                  }`}
-                  title={searchQuery !== null ? t("Hide account search") : t("Search accounts")}
-                >
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <circle cx="11" cy="11" r="7" />
-                    <path d="m20 20-3.5-3.5" strokeLinecap="round" />
-                  </svg>
-                </button>
-              )}
-
-              <div className="relative" ref={navMenuRef}>
-                <button
-                  onClick={() => {
-                    setIsNavMenuOpen((prev) => !prev);
-                  }}
-                  className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors shrink-0 ${
-                    isNavMenuOpen
-                      ? "bg-gray-900 text-white hover:bg-gray-800 dark:bg-black dark:text-gray-100 dark:hover:bg-gray-800"
-                      : "bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                  }`}
-                  aria-expanded={isNavMenuOpen}
-                  title={t("Menu")}
-                >
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-                    <circle cx="12" cy="5" r="1.6" />
-                    <circle cx="12" cy="12" r="1.6" />
-                    <circle cx="12" cy="19" r="1.6" />
-                  </svg>
-                </button>
-                {isNavMenuOpen && (
-                  <div className="absolute right-0 z-50 mt-2 w-64 rounded-xl border border-gray-200 bg-white p-2 text-gray-700 shadow-xl dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
-                    <button
-                      onClick={() => {
-                        setIsNavMenuOpen(false);
-                        setIsSettingsOpen(true);
-                      }}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800"
-                    >
-                      {t("Settings")}
-                    </button>
-                    <button
-                      onClick={() => {
-                        setIsNavMenuOpen(false);
-                        setThemeMode((prev) => (prev === "dark" ? "light" : "dark"));
-                      }}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800"
-                    >
-                      <span>{t("Appearance")}</span>
-                      <span className="text-[11px] text-gray-400 dark:text-gray-500">
-                        {themeMode === "dark" ? t("☾ Dark") : t("☀ Light")}
-                      </span>
-                    </button>
-                    {canLockWebSession() && (
-                      <button
-                        onClick={lockWebSession}
-                        className="flex w-full items-center rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800"
-                      >
-                        {t("Lock dashboard")}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Provider Switcher Tabs */}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
-            <div className="flex flex-wrap items-center gap-1.5 empty:hidden max-md:w-full">
-            {/* The browser version only serves Codex */}
-            {isTauriRuntime() && PROVIDER_TABS.map((tab) => {
-              const isSelected = activeProvider === tab;
-              return (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => pickTab(tab)}
-                  className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors max-md:flex-1 ${
-                    isSelected
-                      ? "bg-gray-900 text-white shadow-sm dark:bg-gray-100 dark:text-gray-900"
-                      : "text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
-                  }`}
-                >
-                  {PROVIDER_LABELS[tab]}
-                </button>
-              );
-            })}
-            </div>
-            <div className="relative ml-auto grid w-full grid-cols-2 items-center gap-2 min-[480px]:grid-cols-4 md:flex md:w-auto md:flex-wrap md:justify-end">
+  const toolbar = (
+    <>
               {activeExternalProvider ? (
                 <WarmupActions
                   key={activeExternalProvider}
                   warmingAll={providerWarmingAll}
                   warmupDisabled={providerState.accounts.length === 0}
                   onWarmupAll={() => void handleProviderWarmupAll()}
-                  autoLabel={
-                    claudeAuto.config?.enabled_all || claudeAuto.config?.account_ids.length
-                      ? t("Auto: on")
-                      : t("Auto: off")
-                  }
+                  autoCount={!claudeAuto.config?.enabled_all && claudeAuto.config?.account_ids.length
+                    ? t("On for {0} of {1} accounts", claudeAuto.config.account_ids.length, providerState.accounts.length) : undefined}
                   autoEnabled={!!claudeAuto.config?.enabled_all}
                   autoDisabled={!claudeAuto.config || providerState.accounts.length === 0}
                   autoTitle={t("Warm up every account when a new limit window opens")}
@@ -1502,7 +1284,6 @@ function App() {
                   warmingAll={antigravity.running === "warmup"}
                   warmupDisabled={antigravity.running !== null || !antigravity.quota?.email}
                   onWarmupAll={antigravity.warmUp}
-                  autoLabel={antigravity.auto?.enabled ? t("Auto: on") : t("Auto: off")}
                   autoEnabled={!!antigravity.auto?.enabled}
                   autoDisabled={!antigravity.canToggleAuto}
                   autoTitle={t("Warm up when a new limit window opens")}
@@ -1519,7 +1300,8 @@ function App() {
                   warmingAll={isWarmingAll}
                   warmupDisabled={accounts.length === 0}
                   onWarmupAll={() => void handleWarmupAll()}
-                  autoLabel={headerAutoWarmupLabel}
+                  autoCount={!autoWarmupAllEnabled && warmupPolicy.state?.accountIds.length
+                    ? t("On for {0} of {1} accounts", warmupPolicy.state.accountIds.length, accounts.length) : undefined}
                   autoEnabled={autoWarmupAllEnabled}
                   autoDisabled={!warmupPolicy.state || warmupPolicy.saving || (!autoWarmupAllEnabled && accounts.length === 0)}
                   autoTitle={t("Warm up every account when a new limit window opens")}
@@ -1536,79 +1318,242 @@ function App() {
                   onTimerTimesChange={times => warmupPolicy.save({ times, expectedTimes: warmupPolicy.state?.times })}
                 />
               )}
-              {!isAntigravity && <div className="min-[480px]:relative" ref={actionsMenuRef}>
+              {!isAntigravity && (
                 <button
-                  aria-expanded={isActionsMenuOpen}
-                  onClick={() => setIsActionsMenuOpen((prev) => !prev)}
-                  className="h-9 w-full px-4 text-sm font-medium rounded-lg bg-gray-900 text-white transition-colors hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200 shrink-0 whitespace-nowrap"
+                  onClick={() => (activeExternalProvider ? setProviderAddOpen(true) : setIsAddModalOpen(true))}
+                  className="btn btn-line"
                 >
-                  {t("Account ▾")}
+                  <Icon name="plus" />{t("Add")}<span className="sr-only">{t("Add account")}</span>
                 </button>
-                {isActionsMenuOpen && (
-                  <div className="absolute right-0 z-50 mt-2 w-56 rounded-xl border border-gray-200 bg-white p-2 text-gray-700 shadow-xl dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
+              )}
+    </>
+  );
+  const listControls = {
+    ...listSearch,
+    toolbar,
+  };
+  const activeUsage = activeExternalProvider
+    ? findActive(providerState.accounts)?.usage
+    : activeProvider === "codex" ? accounts.find((account) => account.is_active)?.usage : undefined;
+
+  const activeAccountId = activeExternalProvider
+    ? findActive(providerState.accounts)?.id
+    : activeProvider === "codex" ? accounts.find((account) => account.is_active)?.id : undefined;
+  // While the switch is being confirmed, the ring shows what the other account has
+  const switchTarget = activeExternalProvider
+    ? providerCloseOpen ? providerState.accounts.find((account) => account.id === providerPendingSwitchId) : undefined
+    : forceCloseConfirmOpen ? pendingSwitchAccount : undefined;
+  // Pointing at a Switch button shows the same, before anything is clicked
+  const peeked = switchTarget || peekId === activeAccountId ? undefined
+    : (activeExternalProvider ? providerState.accounts : accounts).find((account) => account.id === peekId);
+  const shownAccount = switchTarget ?? peeked;
+  const preview = tightestWindow(shownAccount?.usage);
+  const peekAt = (target: EventTarget | null) => {
+    const id = target instanceof Element ? target.closest<HTMLElement>("[data-go]:not(:disabled)")?.dataset.go : undefined;
+    window.clearTimeout(peekTimer.current);
+    // A pointer that only passes by does not move the ring
+    peekTimer.current = window.setTimeout(() => setPeekId(id), id ? 110 : 40);
+  };
+  const activeTightest = preview ?? tightestWindow(activeUsage);
+  // Before the first account there is nothing to measure: the ring is whole
+  const isBlank = activeProvider === "codex" && !loading && accounts.length === 0;
+  const activeLeft = isBlank ? 100 : activeTightest && remaining(activeTightest.used);
+
+  const shownTone = usageTone(preview ? shownAccount?.usage : activeUsage);
+
+  return (
+    <div
+      onPointerOver={(event) => { if (event.pointerType === "mouse") peekAt(event.target); }}
+      onPointerLeave={() => peekAt(null)}
+      onClickCapture={() => { window.clearTimeout(peekTimer.current); setPeekId(undefined); }}
+      data-tone={shownTone} data-many={(activeExternalProvider ? providerState.accounts : accounts).length > 3 ? "" : undefined} className="app dark text-gray-100">
+      <Scene peek={peeked?.id} active={activeAccountId} left={activeLeft} tone={shownTone} isDay={themeMode === "light"} isWaiting={!activeUsage && (activeExternalProvider ? providerState.loading : activeProvider === "codex" && loading)} />
+      <WindowResizeBorders isMaximized={isWindowMaximized} />
+      <header data-solid={isScrolled ? "" : undefined} className="bar sticky top-0 z-40 [@media(max-height:30rem)]:relative">
+        <div className="flex h-12 items-center gap-1 px-3">
+          <h1 className={isTauriRuntime() ? "sr-only" : "px-1 font-semibold"}>{PROVIDER_LABELS[activeProvider]} Switcher</h1>
+          {isTauriRuntime() && (
+            <nav className={`flex items-center ${isMacOs ? "ml-18" : ""}`}>
+              {PROVIDER_TABS.map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  aria-current={activeProvider === tab ? "page" : undefined}
+                  onClick={() => pickTab(tab)}
+                  className="btn btn-field tab"
+                >
+                  {PROVIDER_LABELS[tab]}
+                </button>
+              ))}
+            </nav>
+          )}
+          <div
+            onMouseDown={handleTitlebarDrag}
+            onDoubleClick={handleTitlebarDoubleClick}
+            className="h-full min-w-4 flex-1 select-none"
+          />
+          <div className="flex items-center gap-2">
+                  {activeProvider !== "codex" && <BetaBadge />}
+                  {shownApp.count !== undefined && (shownApp.count > 0 || (isTauriRuntime() && shownApp.canOpen)) && (
+                    <button
+                      onClick={shownApp.count > 0 ? shownApp.onClose : shownApp.onOpen}
+                      disabled={shownApp.count > 0 ? shownApp.isCloseDisabled : shownApp.isOpenDisabled}
+                      className="btn btn-field min-h-8"
+                      title={(shownApp.count > 0 ? t("{0} {1} running", shownApp.count, shownApp.name) : t("{0} not running", shownApp.name)) +
+                        (shownApp.terminals > 0 ? t(" · {0} in terminal", shownApp.terminals) : "")}
+                    >
+                      <span className={`size-2 rounded-full ${shownApp.count > 0 ? "bg-white" : "ring-[1.5px] ring-inset ring-white"}`} />
+                      {shownApp.count > 0 ? t("Close {0}", shownApp.name)
+                        : shownApp.isOpening ? t("Opening...") : `${t("Open")} ${shownApp.name}`}
+                    </button>
+                  )}
+          </div>
+          <div className="flex items-center">
+              <button
+                onClick={shownApp.onRefresh}
+                disabled={shownApp.isRefreshing || (isAntigravity && (!antigravity.isInstalled || antigravity.running !== null))}
+                className="btn btn-icon btn-field"
+                title={shownApp.isRefreshing ? t("Refreshing all usage") : t("Refresh all usage")}
+              >
+                <Icon name="refresh" className={`size-4.5 ${shownApp.isRefreshing ? "animate-spin" : ""}`} />
+              </button>
+              {isAccountSearchEnabled && (
+                <button
+                  onClick={() => changeListState({ searchQuery: searchQuery === null ? "" : null })}
+                  className="btn btn-icon btn-field"
+                  title={searchQuery !== null ? t("Hide account search") : t("Search accounts")}
+                >
+                  <Icon name="search" />
+                </button>
+              )}
+
+              <Menu label={t("Menu")} icon="gear" className="btn-field">
                     <button
                       onClick={() => {
-                        setIsActionsMenuOpen(false);
-                        if (activeExternalProvider) setProviderAddOpen(true);
-                        else setIsAddModalOpen(true);
+                        setIsSettingsOpen(true);
                       }}
-                      className="w-full rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800"
+                      className="menu-item justify-between"
                     >
-                      {t("+ Add Account")}
+                      {t("Settings")}
                     </button>
-                    {!activeExternalProvider && (
-                      <>
+                    <button
+                      onClick={() => {
+                        setThemeMode((prev) => (prev === "dark" ? "light" : "dark"));
+                      }}
+                      className="menu-item justify-between"
+                    >
+                      <span>{t("Appearance")}</span>
+                      <span className="text-gray-500 dark:text-gray-400">
+                        {themeMode === "dark" ? t("☾ Dark").slice(2) : t("☀ Light").slice(2)}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        shownApp.onToggleMaskAll();
+                      }}
+                      className="menu-item justify-between"
+                    >
+                      {shownApp.allMasked ? t("Show names and emails") : t("Hide names and emails")}
+                    </button>
+                    {activeProvider === "codex" && (<>
+                      <hr className="my-1.5 border-gray-200 dark:border-gray-700" />
                         <button
                           onClick={() => {
-                            setIsActionsMenuOpen(false);
-                            void handleExportSlimText();
+                                void handleExportSlimText();
                           }}
                           disabled={isExportingSlim}
-                          className="w-full rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-gray-100 disabled:opacity-50 dark:text-gray-100 dark:hover:bg-gray-800"
+                          className="menu-item justify-between"
                         >
-                          {isExportingSlim ? t("Exporting...") : t("Export Slim Text")}
+                          {isExportingSlim ? t("Exporting...") : t("Copy accounts as text")}
                         </button>
                         <button
                           onClick={() => {
-                            setIsActionsMenuOpen(false);
-                            openImportSlimTextModal();
+                                openImportSlimTextModal();
                           }}
                           disabled={isImportingSlim}
-                          className="w-full rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-gray-100 disabled:opacity-50 dark:text-gray-100 dark:hover:bg-gray-800"
+                          className="menu-item justify-between"
                         >
-                          {isImportingSlim ? t("Importing...") : t("Import Slim Text")}
+                          {isImportingSlim ? t("Importing...") : t("Paste accounts from text")}
                         </button>
                         <button
                           onClick={() => {
-                            setIsActionsMenuOpen(false);
-                            setBackupAction({ mode: "export" });
+                                setBackupAction({ mode: "export" });
                           }}
-                          className="w-full rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-gray-100 disabled:opacity-50 dark:text-gray-100 dark:hover:bg-gray-800"
+                          className="menu-item justify-between"
                         >
-                          {t("Export Full Encrypted File")}
+                          {t("Save a backup file")}
                         </button>
                         <button
                           onClick={() => {
-                            setIsActionsMenuOpen(false);
-                            void selectBackup();
+                                void selectBackup();
                           }}
-                          className="w-full rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-gray-100 disabled:opacity-50 dark:text-gray-100 dark:hover:bg-gray-800"
+                          className="menu-item justify-between"
                         >
-                          {t("Import Full Encrypted File")}
+                          {t("Restore a backup file")}
                         </button>
-                      </>
+                      </>)}
+                    {canLockWebSession() && (
+                      <button
+                        onClick={lockWebSession}
+                        className="menu-item justify-between"
+                      >
+                        {t("Lock dashboard")}
+                      </button>
                     )}
-                  </div>
-                )}
-              </div>}
-            </div>
+              </Menu>
           </div>
+          {isTauriRuntime() && !isMacOs && (
+            <div className="-mr-3 ml-1 flex items-center">
+              <button
+                onClick={() => {
+                  void getTauriWindow()?.minimize();
+                }}
+                className="grid h-12 w-11 place-items-center text-white hover:bg-black/20"
+                title={t("Minimize")}
+              >
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                  <path d="M5 12h14" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </button>
+              <button
+                onClick={() => {
+                  void getTauriWindow()?.toggleMaximize();
+                }}
+                className="grid h-12 w-11 place-items-center text-white hover:bg-black/20"
+                title={isWindowMaximized ? t("Restore") : t("Maximize")}
+              >
+                {isWindowMaximized ? (
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path d="M9 9h10v10H9z" strokeWidth="1.5" />
+                    <path d="M5 15V5h10" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                ) : (
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <rect x="5" y="5" width="14" height="14" strokeWidth="1.5" />
+                  </svg>
+                )}
+              </button>
+              <button
+                onClick={() => {
+                  void getTauriWindow()?.close();
+                }}
+                className="grid h-12 w-11 place-items-center text-white hover:bg-[#c42b1c]"
+                title={t("Close")}
+              >
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                  <path d="M6 6l12 12M18 6L6 18" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="max-w-5xl mx-auto px-3 sm:px-6 pt-4 pb-8">
+      <main className="relative">
         {isAntigravity && (
+          <div className="mx-auto max-w-6xl px-4 pb-8 sm:px-6">
+          {antigravity.isInstalled && <div className="flex justify-end pt-3">{toolbar}</div>}
           <AntigravityTab
             antigravity={antigravity}
             isMasked={providerMaskedIds.has("antigravity")}
@@ -1618,6 +1563,7 @@ function App() {
             close={antigravityClose}
             showToast={showWarmupToast}
           />
+          </div>
         )}
         {activeExternalProvider ? (
           <ProviderTabView
@@ -1679,18 +1625,6 @@ function App() {
           />
         ) : activeProvider === "codex" && (
         <>
-        {autoSwitchEnabled && (
-          <section aria-label={t("Automatic account switching")} className="mb-4 rounded-xl border border-gray-200 bg-white p-4 text-sm dark:border-gray-700 dark:bg-gray-900">
-            <div className="flex justify-between gap-4">
-              <h2 className="font-semibold">{t("Automatic account switching")}</h2>
-              <button onClick={() => saveAutoSwitchEnabled(false)} className="underline">{t("Turn off auto-switch")}</button>
-            </div>
-            <p role="status" className="mt-2 text-gray-600 dark:text-gray-300">{autoSwitcher.status}</p>
-          </section>
-        )}
-        {recoveryState && (
-          <SessionRecoveryPanel state={recoveryState} onDismiss={() => setRecoveryState(null)} />
-        )}
         <AccountList
           accounts={accounts}
           activeAccount={accounts.find((account) => account.is_active)}
@@ -1706,9 +1640,29 @@ function App() {
           onAdd={() => setIsAddModalOpen(true)}
           hasExpiry
           {...listControls}
-          renderCard={(account) => (
+          footer={autoSwitchEnabled && (
+            <section aria-label={t("Automatic account switching")} className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <h2 className="font-semibold">{t("Automatic account switching")}</h2>
+              <p role="status" className="min-w-0 flex-1 text-gray-200">{autoSwitcher.status}</p>
+              <button onClick={() => saveAutoSwitchEnabled(false)} className="btn btn-line">{t("Turn off auto-switch")}</button>
+            </section>
+          )}
+          notices={<>
+        {recoveryState && (
+          <SessionRecoveryPanel state={recoveryState} onDismiss={() => setRecoveryState(null)} />
+        )}
+          </>}
+          renderCard={(account, isBest, suggestion, wait) => (
             <AccountCard
+              isOnly={accounts.length === 1}
+              wait={wait && { name: wait.account.name, masked: !!wait.account.is_masked, at: wait.at }}
+              suggestion={suggestion && {
+                id: suggestion.id, name: suggestion.name, masked: !!suggestion.is_masked, usage: suggestion.usage,
+                isSwitching: switchingId === suggestion.id, onSwitch: () => void handleSwitch(suggestion.id),
+              }}
+              isDeleteAsked={deleteConfirmId === account.id}
               account={account}
+              isBest={isBest}
               onRelogin={() => setRelogin({ account })}
               onSwitch={() => handleSwitch(account.id)}
               onWarmup={() => handleWarmupAccount(account.id, account.name)}
@@ -1751,36 +1705,38 @@ function App() {
         )}
       </main>
 
-      {/* Refresh Success Toast */}
-      {refreshSuccess && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 px-4 py-3 bg-green-600 text-white rounded-lg shadow-lg text-sm flex items-center gap-2">
-          <span>✓</span> {t("Usage refreshed successfully")}
-        </div>
-      )}
-
-      {/* Warm-up Toast */}
-      {warmupToast && (
+      {(warmupToast || refreshSuccess) && (
         <div
-          role={warmupToast.isError ? "alert" : "status"}
-          className={`pointer-events-none fixed bottom-24 left-1/2 z-40 w-max max-w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border px-4 py-3 text-balance text-center text-sm shadow-lg [overflow-wrap:anywhere] ${
-            warmupToast.isError
-              ? "border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-              : "border-gray-200 bg-white text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+          key={warmupToast?.message ?? "refreshed"}
+          popover="manual"
+          data-glass="toast"
+          ref={(toast) => toast?.showPopover()}
+          role={warmupToast?.isError ? "alert" : "status"}
+          className={`toast slab toast-place fixed z-40 flex w-max max-w-[min(30rem,calc(100vw-2rem))] items-center gap-3 py-2.5 pl-4 pr-3 text-base font-medium text-white [overflow-wrap:anywhere] ${
+            warmupToast?.isError ? "bg-gray-950/85 ring-2 ring-white" : "bg-black/30"
           }`}
         >
-          {warmupToast.message}
-        </div>
-      )}
-
-      {/* Delete Confirmation Toast */}
-      {deleteConfirmId && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 px-4 py-3 bg-red-600 text-white rounded-lg shadow-lg text-sm">
-          {t("Click delete again to confirm removal")}
+          <Icon name={warmupToast?.isError ? "close" : "check"} />
+          <span>{warmupToast ? warmupToast.message : t("Usage refreshed successfully")}</span>
+          {warmupToast?.backTo && (
+            <button
+              className="btn btn-white shrink-0"
+              onClick={() => {
+                const id = warmupToast.backTo!;
+                setWarmupToast(null);
+                void handleSwitch(id);
+              }}
+            >
+              {t("Switch back")}
+            </button>
+          )}
         </div>
       )}
 
       {isSettingsOpen && (
         <SettingsModal
+          theme={themeMode}
+          onThemeChange={setThemeMode}
           tab={activeProvider}
           codex={{ close: codexClose, reopen: desktopReopen }}
           claude={{ close: claudeClose, reopen: claudeReopen }}
@@ -1792,6 +1748,15 @@ function App() {
           onAutoSwitchEnabledChange={saveAutoSwitchEnabled}
           onClose={() => setIsSettingsOpen(false)}
         />
+      )}
+
+      {preview && (
+        <div className={`hero hero-preview ${switchTarget ? "" : "is-peek"}`} aria-hidden="true">
+          <div className="hero-center">
+            <p className="hero-num num font-extrabold">{remaining(preview.used).toFixed(0)}<span className="text-[0.55em]">%</span></p>
+            <p className="mt-3 text-sm font-medium">{t("left if you switch")}</p>
+          </div>
+        </div>
       )}
 
       {forceCloseConfirmOpen && (
@@ -1812,26 +1777,26 @@ function App() {
           }}
           onConfirm={() => void handleForceCloseConfirm()}
         >
-          {pendingSwitchAccount && (
-            <div className="space-y-2 rounded-lg bg-gray-50 dark:bg-gray-800 p-3">
-              <label className="flex items-start gap-2 text-sm font-medium text-gray-900 dark:text-gray-100">
+          {pendingSwitchAccount && desktopReopen.available && desktopReopen.reopen && (
+            <div>
+              <label className="flex items-start gap-2.5 text-sm text-gray-900 dark:text-gray-100">
                 <input
                   type="checkbox"
                   checked={autoResumeSessions}
                   onChange={(event) => saveAutoResumeSessions(event.target.checked)}
                   disabled={isCompletingForceClose || desktopReopen.checking || !desktopReopen.available || !desktopReopen.reopen}
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-orange-600 disabled:opacity-50"
+                  className="mt-0.5 h-4 w-4 shrink-0 disabled:opacity-50"
                 />
                 {t("Auto-resume interrupted conversations after switching")}
               </label>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
+              <p className="pl-6.5 text-xs text-gray-500 dark:text-gray-400">
                 {desktopReopen.checking
                   ? t("Checking whether Codex desktop can reopen…")
                   : !desktopReopen.available
                     ? t("Requires a supported Codex desktop app to reopen.")
                     : !desktopReopen.reopen
                       ? t("Enable desktop reopening to auto-resume conversations. You can change this in Settings.")
-                      : t("Continue quota-stopped chats and, on macOS and Windows, running chats interrupted by the restart. This preference is saved in Settings.")}
+                      : t("Picks up chats that hit the limit or were cut off by the restart.")}
               </p>
             </div>
           )}
@@ -1841,7 +1806,7 @@ function App() {
       {closeBehaviorPromptOpen && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
           <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl w-full max-w-md mx-4 shadow-xl">
-            <div className="p-5 border-b border-gray-100 dark:border-gray-800">
+            <div className="p-5">
               <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
                 {t("Keep Codex Switcher in the Dock?")}
               </h2>
@@ -1858,30 +1823,30 @@ function App() {
                   type="checkbox"
                   checked={closeBehaviorDontAskAgain}
                   onChange={(event) => setCloseBehaviorDontAskAgain(event.target.checked)}
-                  className="h-4 w-4 accent-gray-900 dark:accent-gray-100"
+                  className="h-4 w-4"
                 />
                 <span>{t("Don't ask again")}</span>
               </label>
             </div>
-            <div className="flex flex-col gap-2 p-5 border-t border-gray-100 dark:border-gray-800 sm:flex-row sm:justify-end">
+            <div className="flex flex-col gap-2 p-5 sm:flex-row sm:justify-end">
               <button
                 onClick={() => setCloseBehaviorPromptOpen(false)}
                 disabled={isCompletingCloseBehavior}
-                className="px-4 py-2.5 text-sm font-medium rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 transition-colors disabled:opacity-50"
+                className="btn btn-quiet px-4"
               >
                 {t("Cancel")}
               </button>
               <button
                 onClick={() => void handleCloseBehaviorChoice("show_in_dock")}
                 disabled={isCompletingCloseBehavior}
-                className="px-4 py-2.5 text-sm font-medium rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 transition-colors disabled:opacity-50"
+                className="btn btn-quiet px-4"
               >
                 {t("Keep in Dock")}
               </button>
               <button
                 onClick={() => void handleCloseBehaviorChoice("menu_bar_only")}
                 disabled={isCompletingCloseBehavior}
-                className="px-4 py-2.5 text-sm font-medium rounded-lg bg-gray-900 hover:bg-gray-800 dark:bg-gray-100 dark:hover:bg-gray-200 text-white dark:text-gray-900 transition-colors disabled:opacity-50"
+                className="btn btn-solid px-5"
               >
                 {t("Menu Bar Only")}
               </button>
@@ -1914,9 +1879,9 @@ function App() {
       {isConfigModalOpen && (
         <Modal labelledBy="slim-title" onCancel={closeConfigModal} wide>
           <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
-            <div className="shrink-0 px-5 py-3 border-b border-gray-100 dark:border-gray-800">
+            <div className="shrink-0 px-5 py-3">
               <h2 id="slim-title" className="text-lg font-semibold">
-                {configModalMode === "slim_export" ? t("Export Slim Text") : t("Import Slim Text")}
+                {configModalMode === "slim_export" ? t("Copy accounts as text") : t("Paste accounts from text")}
               </h2>
             </div>
             <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-5 [@media(max-height:28rem)]:py-2">
@@ -1955,10 +1920,10 @@ function App() {
                 </div>
               )}
             </div>
-            <div className="flex shrink-0 justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-gray-800 [@media(max-height:28rem)]:py-2">
+            <div className="flex shrink-0 justify-end gap-2 px-4 py-3 [@media(max-height:28rem)]:py-2">
               <button
                 onClick={closeConfigModal}
-                className="px-4 py-2.5 text-sm font-medium rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 transition-colors"
+                className="btn btn-quiet px-4"
               >
                 {t("Close")}
               </button>
@@ -1982,7 +1947,7 @@ function App() {
                     }
                   }}
                   disabled={!configPayload || isExportingSlim}
-                  className="px-4 py-2.5 text-sm font-medium rounded-lg bg-gray-900 hover:bg-gray-800 dark:bg-gray-100 dark:hover:bg-gray-200 text-white dark:text-gray-900 transition-colors disabled:opacity-50"
+                  className="btn btn-solid px-5"
                 >
                   {configCopied ? t("Copied") : t("Copy String")}
                 </button>
@@ -1990,7 +1955,7 @@ function App() {
                 <button
                   onClick={handleImportSlimText}
                   disabled={isImportingSlim}
-                  className="px-4 py-2.5 text-sm font-medium rounded-lg bg-gray-900 hover:bg-gray-800 dark:bg-gray-100 dark:hover:bg-gray-200 text-white dark:text-gray-900 transition-colors disabled:opacity-50"
+                  className="btn btn-solid px-5"
                 >
                   {isImportingSlim ? t("Importing...") : t("Import Missing Accounts")}
                 </button>

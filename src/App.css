@@ -1,11 +1,374 @@
 @import "tailwindcss";
+@import "@fontsource-variable/mona-sans/wdth.css";
 
-@custom-variant dark (&:where(.dark, .dark *));
+/* The window is a night scene in both themes. Light changes the scene, the menus and the dialogs. */
+@custom-variant dark {
+  &:where(.dark, .dark *):not(:where(html:not(.dark) :is(dialog, .menu), html:not(.dark) :is(dialog, .menu) *)) { @slot; }
+}
+
+@theme {
+  --text-xs: 0.8125rem;
+  --font-sans: "Mona Sans Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+
+  --color-gray-50: #f6f7fd;
+  --color-gray-100: #eceef8;
+  --color-gray-200: #dfe2f0;
+  --color-gray-300: #c3c8de;
+  --color-gray-400: #969dbd;
+  --color-gray-500: #5b6180;
+  --color-gray-600: #454b66;
+  --color-gray-700: #2e3556;
+  --color-gray-800: #1a2040;
+  --color-gray-900: #10142c;
+  --color-gray-950: #060818;
+
+  /* One accent. "On", "healthy" and "primary" were four different hues. */
+  --color-blue-50: #eef2ff;
+  --color-blue-100: #dfe6ff;
+  --color-blue-200: #c2ceff;
+  --color-blue-300: #a3b5ff;
+  --color-blue-400: #7f97ff;
+  --color-blue-500: #4a68f7;
+  --color-blue-600: #2746dd;
+  --color-blue-700: #1d37b8;
+  --color-blue-800: #1b3095;
+  --color-blue-900: #172a78;
+  --color-blue-950: #0f1b50;
+  --color-emerald-50: var(--color-blue-50);
+  --color-emerald-100: var(--color-blue-100);
+  --color-emerald-200: var(--color-blue-200);
+  --color-emerald-300: var(--color-blue-300);
+  --color-emerald-400: var(--color-blue-400);
+  --color-emerald-500: var(--color-blue-500);
+  --color-emerald-600: var(--color-blue-600);
+  --color-emerald-700: var(--color-blue-700);
+  --color-emerald-800: var(--color-blue-800);
+  --color-emerald-900: var(--color-blue-900);
+}
 
 :root {
   color-scheme: light;
+  accent-color: var(--color-gray-950);
+  /* The field behind the active account. Its color is how much is left. */
+  --field: #2b2f36;
+}
+:root.dark { color-scheme: dark; accent-color: #fff; }
+
+[data-tone="ok"] { --field: #2342d6; }
+[data-tone="low"] { --field: #7429b8; }
+[data-tone="out"] { --field: #a3175f; }
+
+@layer base {
+  button:not(:disabled), summary, select:not(:disabled) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-gray-950); outline-offset: 2px; }
+  /* A dark band between a white button and its white ring */
+  :is(.dark, .tray) :focus-visible { outline: 3px solid #fff; outline-offset: 3px; box-shadow: 0 0 0 3px #060818; }
+  ::selection { background: var(--color-blue-600); color: #fff; }
+  * { scrollbar-width: thin; scrollbar-color: var(--color-gray-400) transparent; }
+  html:has(> body .app) { background: #05071a; scrollbar-color: rgb(255 255 255 / 0.35) transparent; }
 }
 
-:root.dark {
-  color-scheme: dark;
+@layer components {
+  .field {
+    background: var(--field);
+    color: #fff;
+    transition: background-color 350ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .field :focus-visible { outline-color: #fff; }
+
+  .num {
+    font-stretch: 112%;
+    font-variant-numeric: lining-nums;
+    letter-spacing: 0.01em;
+  }
+
+  /* One measure for the picture and the layout: the height of the scene's frame.
+     The ring has its center at 0.415 of it and is 0.72 across. The picture starts 1.5rem down. */
+  .app { --s: min(max(46dvh, min(45.5vw, 68dvh)), 80vw); position: relative; min-height: 100dvh; background: var(--page); }
+  @media (min-width: 880px) { .app { --s: min(max(46dvh, min(45.5vw, 68dvh, 100dvh - 18.25rem)), 80vw); } }
+  .app { --page: #060818; }
+  /* Menus and dialogs stand in the light of the scene */
+  /* More accounts need the room more than the picture does */
+  .app[data-many] { --s: min(max(40dvh, min(40vw, 51dvh)), 80vw); }
+  .scene {
+    position: fixed; inset: 0; width: 100%; height: 100dvh; opacity: 0; transition: opacity 400ms;
+    margin-bottom: calc(var(--s) * -1); /* read by Scene.tsx */
+  }
+  .scene[data-ready] { opacity: 1; }
+  .hero { position: relative; height: calc(var(--s) - 1.5rem); color: #fff; text-shadow: 0 0 14px rgb(3 5 18 / 0.9), 0 1px 2px rgb(3 5 18 / 0.8); }
+  .hero > * { position: absolute; }
+  .hero :is(button, dialog, .menu) { text-shadow: none; }
+  .hero-side { width: calc(50% - var(--s) * 0.385 - 1.5rem); }
+  .hero-num:not([data-full]) { font-size: calc(var(--s) * 0.235); }
+  .hero-num { font-size: calc(var(--s) * 0.195); line-height: 0.8; letter-spacing: -0.05em; }
+  .hero-center { top: calc(var(--s) * 0.415 - 1.5rem); left: 50%; translate: calc(-50% + var(--pan, 0px)) -50%; text-align: center; width: calc(var(--s) * 0.48); }
+  .app:has(.covers-action) .hero-say .btn-white { visibility: hidden; }
+  .hero-name { font-size: clamp(1.375rem, calc(var(--s) * 0.066), 2.25rem); font-weight: 750; line-height: 1.12; letter-spacing: -0.015em; }
+  .hero-meters { top: calc(var(--s) * 0.47 - 1.5rem); translate: 0 -50%; }
+  .hero-say { left: 1.5rem; right: 1.5rem; bottom: 0.5rem; }
+  .verdict { font-size: clamp(1.875rem, calc(var(--s) * 0.1), 4rem); font-weight: 800; line-height: 0.98; letter-spacing: -0.026em; font-stretch: 108%; text-wrap: balance; max-width: max(12rem, calc(50vw - var(--s) * 0.12)); }
+  .row-grid { grid-template: "id go more" "use use use" / minmax(0, 1fr) auto auto; gap: 0.75rem 0.5rem; }
+  .row-id { grid-area: id; } .row-usage { grid-area: use; } .row-go { grid-area: go; } .row-more { grid-area: more; }
+  .row-ring { width: 4rem; height: 4rem; font-size: 1.125rem; }
+  .reset-day { display: none; }
+  .ring-left { display: none; font-size: 0.6875rem; font-weight: 550; line-height: 1; margin-top: 0.1875rem; }
+  /* The smallest window: one line for each account, so two of them fit */
+  @media (max-height: 560px) and (max-width: 719px) {
+    .row-grid { grid-template: "id use go more" / minmax(0, 1fr) 9.5rem auto auto; column-gap: 0.5rem; }
+    .row-usage > div { column-gap: 0.75rem !important; }
+    .row-usage .num + .text-sm { display: none !important; }
+    .row-grid :is(.track, .row-extra, .btn-icon:has(+ .btn-icon)) { display: none !important; }
+    .row-usage .flex { flex-direction: column; gap: 0.125rem !important; }
+    .row-usage .ml-auto { margin: 0 !important; }
+    .slab:has(.row-grid) { padding-block: 0.375rem !important; }
+    .row-ring { width: 3rem; height: 3rem; font-size: 0.875rem !important; }
+  }
+  /* Side by side there is room for a ring of some size, and for three accounts above the fold */
+  @media (min-width: 880px) {
+    .row-grid { grid-template: "id use go more" / minmax(0, 1fr) minmax(20.25rem, 1fr) auto auto; column-gap: 1.25rem; }
+    .account-list:is([data-across="2"], [data-across="2x2"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .account-list[data-across="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .account-list:not([data-across="1"]) {
+      .slab { position: relative; padding: 0.875rem 1rem; }
+      .row-grid { height: 100%; align-content: space-between; }
+      .row-grid:has([role="status"]) { align-content: start; }
+      .row-id { padding-right: 2.25rem; }
+      .row-more { position: absolute; top: 0.5rem; right: 0.5rem; flex-direction: column-reverse; }
+      /* "left" stands once, in the ring. In the bars it is out of sight for want of room, still read aloud. */
+      .ring-left { display: block; }
+      .row-left { position: absolute; opacity: 0; }
+    }
+    .account-list:is([data-across="2"], [data-across="2x2"]) {
+      .row-grid { grid-template: "id id" "use go" / minmax(0, 1fr) auto; gap: 0.875rem 1.25rem; }
+      .row-ring { width: 5.75rem; height: 5.75rem; font-size: 1.5rem; }
+      .row-usage > .grid { column-gap: 1rem; }
+    }
+    .account-list[data-across="3"] {
+      .row-grid { grid-template: "id" "use" "go" / minmax(0, 1fr); gap: 0.75rem; }
+      .row-ring { width: 4.5rem; height: 4.5rem; font-size: 1.1875rem; }
+      .row-id { gap: 0.75rem; padding-right: 2rem; min-height: 5.25rem; }
+      .row-id h3 { font-size: 1rem !important; line-height: 1.25 !important; }
+      .row-extra .truncate { text-wrap: balance; white-space: normal !important; text-align: left; }
+      .row-usage > .grid { column-gap: 1rem; }
+      .row-usage .num { font-size: 1.375rem !important; }
+      .row-chart, .reset-full { display: none !important; }
+      .reset-day { display: inline; }
+    }
+    /* Four or more others: rows of two, without the small print, so every Switch button is in sight */
+    @media (max-height: 859px) {
+      .account-list[data-across="2x2"] {
+        .slab { padding: 0.5rem 0.75rem; }
+        .row-grid { grid-template: "id go" "use use" / minmax(0, 1fr) auto; gap: 0.375rem 0.5rem; padding-right: 2.25rem; }
+        .row-id { padding-right: 0; gap: 0.75rem; }
+        .row-ring { width: 3.25rem; height: 3.25rem; font-size: 0.9375rem; }
+        .ring-left, .row-chart, .row-extra { display: none !important; }
+        .row-left { position: static; opacity: 1; }
+        .row-more { top: 0.5rem; right: 0.25rem; }
+        .row-usage .num { font-size: 1.125rem !important; }
+        .row-usage .track { margin-top: 0.25rem; height: 0.375rem; }
+      }
+    }
+    @media (min-height: 860px) and (max-height: 1099px) {
+      .account-list[data-many] {
+        .slab { padding: 0.5rem 0.75rem; }
+        .row-grid { grid-template: "id go" "use use" / minmax(0, 1fr) auto; gap: 0.375rem 0.5rem; padding-right: 2.25rem; }
+        .row-id { padding-right: 0; gap: 0.75rem; }
+        .row-ring { width: 3.25rem; height: 3.25rem; font-size: 0.9375rem; }
+        .ring-left, .row-chart, .row-extra { display: none !important; }
+        .row-left { position: static; opacity: 1; }
+        .row-more { top: 0.5rem; right: 0.25rem; }
+        .row-usage .num { font-size: 1.125rem !important; }
+        .row-usage .track { margin-top: 0.25rem; height: 0.375rem; }
+      }
+    }
+  }
+  @media (max-width: 719px) {
+    header .btn { padding-inline: 0.5rem; } header .btn-icon { width: 2rem; padding: 0; }
+    .hero-side { width: calc(50% - var(--s) * 0.39 - 1rem); }
+    .hero-meters { top: calc(var(--s) * 0.52 - 1.5rem); }
+    .hero-say { left: 1rem; right: 1rem; }
+  }
+  /* Above the main button, never over it */
+  .toast-place { inset: auto 1.25rem calc(100dvh - var(--s) + 2.75rem) auto; margin: 0; border: 0; }
+  .app:has(.pane[open]) .toast-place { inset: auto auto 1.25rem 1.25rem; }
+  /* Scene.tsx draws the glass itself, from the picture behind it. This is only for a window without WebGL. */
+  .slab { border-radius: 18px; }
+  .slab[data-moving] { background: rgb(18 14 28 / 0.72); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2); }
+  .app:not(:has(.scene[data-ready])) .slab { background: rgb(255 255 255 / 0.07); }
+
+  /* A dialog is a pane of the same glass. The ring steps aside for it (Scene.tsx sets --pan). */
+  .pane {
+    margin: auto; padding: 0; border: 0; overflow: hidden; background: none;
+    width: calc(100% - 1.5rem); max-width: 27rem; max-height: calc(100dvh - 4.25rem);
+  }
+  .pane > * { max-height: calc(100dvh - 4.25rem) !important; }
+  .pane[data-wide] { max-width: 34rem; }
+  .pane .overflow-y-auto { mask-image: linear-gradient(#000 calc(100% - 1.75rem), transparent); padding-bottom: 1.75rem; }
+  .pane::backdrop { background: none; }
+  .pane { @variant dark { --color-gray-400: #c3c8de; --color-gray-500: #c3c8de; } }
+  /* In light mode the glass is frosted, and the scene still colors it */
+  html:not(.dark) .pane, html:not(.dark) .app .menu {
+    background: linear-gradient(rgb(255 255 255 / 0.86), rgb(232 235 250 / 0.76));
+    backdrop-filter: blur(26px) saturate(1.9) brightness(1.35);
+    --color-gray-400: #3d4462; --color-gray-500: #3d4462; --color-gray-600: #343a55;
+    --color-gray-200: rgb(6 8 24 / 0.2); --color-gray-300: rgb(6 8 24 / 0.3);
+    box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgb(255 255 255 / 0.55), 0 24px 60px -12px rgb(3 5 18 / 0.7);
+  }
+  html:not(.dark) .pane .bg-gray-100 { background: rgb(6 8 24 / 0.1); }
+  .app:not(:has(.scene[data-ready])) .pane { @variant dark { background: var(--color-gray-900); } }
+  .app:has(.pane[open]) main { visibility: hidden; }
+  .app:has(.pane[open]) .pane { visibility: visible; }
+  .app:has(.pane[open]) header { opacity: 0.4; }
+  .hero-preview { position: absolute; top: 3rem; left: 0; right: 0; pointer-events: none; }
+  @media (min-width: 860px) {
+    .pane { margin: 3.5rem 0.75rem auto auto; }
+    .pane:not(:has(.overflow-y-auto > :nth-child(8))) { margin-top: max(3.5rem, calc(var(--s) * 0.3)); }
+    .app:has(.pane[open]):not(:has(.hero-preview)) .hero-center { visibility: visible; }
+  }
+  @media (max-width: 859px) { .hero-preview:not(.is-peek) { display: none; } }
+  .app:has(.is-peek) .hero-center { visibility: hidden; }
+  .is-peek .hero-center { visibility: visible !important; }
+  @media (prefers-reduced-motion: no-preference) { .is-peek .hero-center { animation: peek 180ms ease-out; } }
+  @keyframes peek { from { opacity: 0; scale: 0.94; } }
+
+  /* Tokens per day: light standing on a dark floor. White, because a hue would mean "how much is left". */
+  .tide { position: relative; display: flex; flex: 1; min-height: 9rem; align-items: stretch; border-bottom: 1px solid rgb(255 255 255 / 0.5); }
+  .tide-slot { display: flex; flex: 1; align-items: end; padding-inline: clamp(0.5px, 0.22vw, 3px); }
+  .tide-bar { width: 100%; border-radius: 4px 4px 0 0; background: linear-gradient(#fff, rgb(214 222 255 / 0.42)); opacity: 0.72; }
+  .tide-slot[data-read] .tide-bar { opacity: 1; background: #fff; box-shadow: 0 0 24px rgb(214 222 255 / 0.65); }
+  .tide-gap { width: 4px; height: 4px; margin: 0 auto 6px; border-radius: 9px; background: rgb(255 255 255 / 0.55); }
+  .tide-read { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: crosshair; }
+  .tide:has(.tide-read:focus-visible) { outline: 3px solid #fff; outline-offset: 4px; }
+
+  /* A lit part is light, like the ring */
+  .lit { min-width: 0.75rem; }
+  .lit-ok { background: linear-gradient(90deg, #5a5cf0, #b9c2ff); box-shadow: 0 0 14px rgb(122 124 255 / 0.6); }
+  .lit-low { background: linear-gradient(90deg, #9a3cf0, #eab8ff); box-shadow: 0 0 14px rgb(176 92 255 / 0.55); }
+  .lit-out { background: linear-gradient(90deg, #e02f8c, #ffa3d2); box-shadow: 0 0 14px rgb(236 64 150 / 0.55); }
+
+  /* The tray popup is a small copy of the window: the ring's center is at 160, 116 */
+  .tray { background: #05071a 50% 0 / 320px 480px no-repeat; color: #fff; text-shadow: 0 1px 2px rgb(3 5 18 / 0.8), 0 0 10px rgb(3 5 18 / 0.7); }
+  .tray .btn-solid { text-shadow: none; }
+  .tray-row { background: rgb(8 10 28 / 0.58); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 0 0 1px rgb(255 255 255 / 0.1); }
+  .tray-row:hover { background: rgb(40 46 90 / 0.6); }
+  .tab { position: relative; opacity: 0.82; }
+  .tab[aria-current] { opacity: 1; font-weight: 750; }
+  .tab[aria-current]::after { content: ""; position: absolute; left: 0.75rem; right: 0.75rem; bottom: 0; height: 3px; border-radius: 3px; background: #fff; }
+
+  /* Light runs over the picture while it is at the top, then the bar turns solid */
+  .bar { color: #fff; transition: background-color 200ms; }
+  .bar[data-solid] { background: var(--page); }
+
+  .btn {
+    display: inline-flex;
+    min-height: 2.25rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.5rem;
+    padding-inline: 0.75rem;
+    font-size: 0.875rem;
+    font-weight: 550;
+    white-space: nowrap;
+    transition: background-color 150ms, color 150ms, transform 120ms;
+  }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-icon { width: 2.25rem; padding: 0; }
+
+  /* Color always means "how much is left". Actions are ink. */
+  .btn-solid { background: var(--color-gray-950); color: #fff; }
+  .btn-solid:hover:not(:disabled) { background: var(--color-gray-700); }
+  .btn-solid { @variant dark { background: #fff; color: var(--color-gray-950); } }
+  .btn-solid:hover:not(:disabled) { @variant dark { background: var(--color-gray-200); } }
+  .btn-white { background: #fff; color: var(--color-gray-950); }
+  .btn-white:hover:not(:disabled) { background: var(--color-gray-200); }
+
+  .btn-glass { background: rgb(6 8 24 / 0.72); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.45); color: #fff; }
+  .btn-glass:hover:not(:disabled) { background: rgb(6 8 24 / 0.9); }
+  .btn-line { box-shadow: inset 0 0 0 1px var(--color-gray-300); color: var(--color-gray-900); }
+  .btn-line:hover:not(:disabled) { background: var(--color-gray-200); }
+  .btn-line { @variant dark { box-shadow: inset 0 0 0 1px var(--color-gray-600); color: var(--color-gray-100); } }
+  .btn-line:hover:not(:disabled) { @variant dark { background: var(--color-gray-800); } }
+
+  .btn-quiet { color: var(--color-gray-600); }
+  .btn-quiet:hover:not(:disabled), .btn-quiet[aria-expanded="true"] { background: var(--color-gray-200); color: var(--color-gray-900); }
+  .btn-quiet { @variant dark { color: var(--color-gray-300); } }
+  .btn-quiet:hover:not(:disabled), .btn-quiet[aria-expanded="true"] { @variant dark { background: var(--color-gray-800); color: #fff; } }
+  .btn-quiet[aria-pressed="true"], .btn-quiet[data-on="true"] { color: var(--color-blue-700); }
+  .btn-quiet[aria-pressed="true"], .btn-quiet[data-on="true"] { @variant dark { color: var(--color-blue-300); } }
+
+  .btn-field { color: #fff; }
+  .btn-field:hover:not(:disabled), .btn-field[aria-expanded="true"], .btn-field[aria-pressed="true"] { background: rgb(0 0 0 / 0.22); }
+
+  .switch {
+    appearance: none;
+    position: relative;
+    width: 2.5rem;
+    height: 1.5rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background: var(--color-gray-400);
+    transition: background-color 150ms;
+    cursor: pointer;
+  }
+  .pane .switch:not(:checked) { background: #6b7396; }
+  .switch::before {
+    content: "";
+    position: absolute;
+    inset: 0.1875rem auto auto 0.1875rem;
+    width: 1.125rem;
+    height: 1.125rem;
+    border-radius: 999px;
+    background: var(--knob, #fff);
+    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .switch:checked { background: var(--color-gray-950); }
+  .switch:checked { @variant dark { background: #fff; --knob: var(--color-gray-950); } }
+  .switch:checked::before { transform: translateX(1rem); }
+  .switch:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .menu {
+    border-radius: 0.75rem;
+    background: #fff;
+    color: var(--color-gray-900);
+    padding: 0.375rem;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 12px 32px -8px rgb(0 0 0 / 0.35);
+  }
+  .menu { @variant dark { background: var(--color-gray-800); color: var(--color-gray-100); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 12px 32px -8px rgb(0 0 0 / 0.7); } }
+  /* Things that open come from where they were opened, and leave at once */
+  .menu {
+    transform-origin: var(--from, top right);
+    transition: opacity 140ms cubic-bezier(0.23, 1, 0.32, 1), transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+    @starting-style { opacity: 0; transform: scale(0.96); }
+  }
+  dialog {
+    transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1), transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+    @starting-style { opacity: 0; transform: translateX(18px); }
+  }
+  .toast {
+    transition: opacity 220ms cubic-bezier(0.23, 1, 0.32, 1), transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+    @starting-style { opacity: 0; transform: translateY(12px); }
+  }
+  .menu-item:active:not(:disabled) { transform: scale(0.985); }
+  .menu-item {
+    display: flex;
+    width: 100%;
+    min-height: 2.25rem;
+    align-items: center;
+    gap: 0.625rem;
+    border-radius: 0.5rem;
+    padding: 0.375rem 0.625rem;
+    text-align: left;
+    font-size: 0.875rem;
+  }
+  .menu-item:hover:not(:disabled) { background: var(--color-gray-100); }
+  .menu-item:hover:not(:disabled) { @variant dark { background: var(--color-gray-700); } }
+  .menu-item:disabled { opacity: 0.5; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-property: opacity, color, background-color !important; }
+  .btn:active, .menu-item:active { transform: none !important; }
+  dialog, .menu, .toast { @starting-style { transform: none; } }
 }

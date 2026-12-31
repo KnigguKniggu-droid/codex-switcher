@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@fontsource-variable/mona-sans':
+        specifier: ^6.0.2
+        version: 6.0.2
       '@tauri-apps/api':
         specifier: ^2.10.0
         version: 2.10.1
@@ -295,6 +298,9 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@fontsource-variable/mona-sans@6.0.2':
+    resolution: {integrity: sha512-iD+XPh1CySBaxuqArBGPP43kgBZfYVz3vlVSuoff9+98ea6mx9kHQpF846uDFchHHdPiMeKaBBnE67P+gNa0EQ==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1139,6 +1145,8 @@ snapshots:
 
   '@esbuild/win32-x64@0.27.2':
     optional: true
+
+  '@fontsource-variable/mona-sans@6.0.2': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

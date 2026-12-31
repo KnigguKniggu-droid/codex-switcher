@@ -28,7 +28,10 @@ export function Modal({ labelledBy, describedBy, wide, onCancel, children }: Pro
         event.preventDefault();
         onCancel?.();
       }}
-      className={`m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] ${wide ? "max-w-2xl" : "max-w-md"} overflow-hidden rounded-2xl bg-white text-gray-900 shadow-xl backdrop:bg-black/45 dark:bg-gray-900 dark:text-gray-100`}
+      // Scene.tsx draws the glass and moves the ring aside
+      data-glass="dialog"
+      data-wide={wide ? "" : undefined}
+      className="pane slab text-gray-900 dark:text-gray-100"
     >
       {children}
     </dialog>

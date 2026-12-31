@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { t } from "../i18n";
+import { Modal } from "./Modal";
 import type { useCodexClosePreference } from "../hooks/useCodexClosePreference";
 import type { useDesktopReopen } from "../hooks/useDesktopReopen";
 
@@ -29,133 +30,94 @@ interface CloseAppDialogProps {
 
 /** Asks before an app is closed, also to switch its account. */
 export function CloseAppDialog({
-  appName,
-  desktopName,
-  processCount,
-  isSwitch,
-  blocksSwitching = true,
-  pendingName,
-  close,
-  reopen,
-  isClosing,
-  notice,
-  error,
-  busy,
-  closeNote,
-  reopenNote,
-  onCancel,
-  onConfirm,
-  children,
+  appName, desktopName, processCount, isSwitch, blocksSwitching = true, pendingName, close, reopen,
+  isClosing, notice, error, busy, closeNote, reopenNote, onCancel, onConfirm, children,
 }: CloseAppDialogProps) {
+  const asksClose = close.preference === "ask";
+  const asksReopen = !!reopen?.available && reopen.preference === "ask";
+  const isRemembered = (!asksClose || close.remember) && (!asksReopen || !!reopen?.remember);
+  const remember = (isOn: boolean) => {
+    if (asksClose) close.setRemember(isOn);
+    if (asksReopen) reopen?.setRemember(isOn);
+  };
+  const check = "size-4 shrink-0";
+
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] flex flex-col mx-4 shadow-xl">
-        <div className="p-5 border-b border-gray-100 dark:border-gray-800">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-            {t("Close running")} {appName} {t("processes?")}
-          </h2>
-        </div>
-        <div className="p-5 space-y-3 overflow-y-auto">
-          <p className="text-sm text-gray-600 dark:text-gray-300">
-            {processCount === 1
-              ? t("This will {0} {1} {2} process", close.forceClose ? t("force close") : t("gracefully close"), processCount, appName)
-              : t("This will {0} {1} {2} processes", close.forceClose ? t("force close") : t("gracefully close"), processCount, appName)}
-            {blocksSwitching
-              ? processCount === 1
-                ? t(" that currently blocks account switching.")
-                : t(" that currently block account switching.")
-              : t(".")}
-            {closeNote && ` ${closeNote}`}
-          </p>
-          <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-800">
-            {close.preference !== "ask" ? (
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                {appName} {t("will")} {close.forceClose ? t("be force closed") : t("close gracefully")}{t(". You can change this in Settings.")}
-              </p>
-            ) : (
-              <>
-                <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-                  <input type="checkbox" checked={close.forceClose} onChange={(event) => close.setForceClose(event.target.checked)} disabled={busy} className="h-4 w-4 accent-red-600" />
-                  {t("Force close")} {appName}
-                </label>
-                <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                  <input type="checkbox" checked={close.remember} onChange={(event) => close.setRemember(event.target.checked)} disabled={busy} className="h-4 w-4 accent-orange-600" />
-                  {t("Remember this selection")}
-                </label>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {close.forceClose
-                    ? t("Stops {0} immediately. Unsaved work may be lost.", appName)
-                    : t("Asks {0} to quit normally so it can finish cleanup.", appName)}
-                </p>
-              </>
-            )}
+    <Modal labelledBy="close-app-title" onCancel={busy ? undefined : onCancel}>
+      <div className="flex max-h-[calc(100dvh-2rem)] flex-col text-sm">
+        <div className="min-h-0 space-y-4 overflow-y-auto p-6">
+          <div>
+            <h2 id="close-app-title" className="text-3xl font-bold leading-[1.05] tracking-[-0.022em] text-balance [overflow-wrap:anywhere]">
+              {pendingName ? t("Switch to {0}?", pendingName) : t("Close {0}?", appName)}
+            </h2>
+            <p className="mt-3 text-base text-gray-600 dark:text-gray-300">
+              {isSwitch && blocksSwitching
+                ? t("{0} has to close to change account. Your chats stay where they are.", appName)
+                : processCount === 1
+                  ? t("This closes {0}.", appName)
+                  : t("This closes {0} running {1} processes.", processCount, appName)}
+              {closeNote && ` ${closeNote}`}
+            </p>
           </div>
-          {pendingName && (
-            <p className="text-sm text-gray-600 dark:text-gray-300">
-              {t("After closing {0}, Codex Switcher will switch to", appName)}{" "}
-              <span className="font-medium text-gray-900 dark:text-gray-100">
-                {pendingName}
-              </span>{t(".")}
+          {reopen?.checking && (
+            <p className="text-gray-500 dark:text-gray-400">{t("Checking for a desktop app to reopen...")}</p>
+          )}
+          {reopen && !reopen.checking && !asksReopen && (
+            <p className="text-gray-600 dark:text-gray-300">
+              {!reopen.available
+                ? t("No supported desktop app could be identified for reopening.")
+                : reopen.preference === "always"
+                  ? t("{0} will reopen automatically.", desktopName)
+                  : t("{0} will stay closed.", desktopName)}
+              {reopen.available && ` ${t("You can change this in Settings.")}`}
             </p>
           )}
-          {reopen && <div className="space-y-2 rounded-lg bg-gray-50 dark:bg-gray-800 p-3">
-            {reopen.checking ? (
-              <p className="text-sm text-gray-500 dark:text-gray-400">{t("Checking for a desktop app to reopen...")}</p>
-            ) : reopen.available && reopen.preference !== "ask" ? (
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                {reopen.preference === "always"
-                  ? t("{0} will reopen automatically.", desktopName)
-                  : t("{0} will stay closed.", desktopName)}{" "}
-                {t("You can change this in Settings.")}
-              </p>
-            ) : reopen.available ? (
-              <>
-                <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-                  <input type="checkbox" checked={reopen.reopen} onChange={(event) => reopen.setReopen(event.target.checked)} disabled={busy} className="h-4 w-4 accent-orange-600" />
-                  {t("Reopen")} {desktopName} {t("after close")}
+          {(asksReopen || asksClose) && (
+            <div className="space-y-3">
+              {asksReopen && (
+                <label className="flex items-start gap-2.5">
+                  <input type="checkbox" checked={reopen.reopen} onChange={(event) => reopen.setReopen(event.target.checked)} disabled={busy} className={`${check} mt-0.5`} />
+                  <span>
+                    {t("Open {0} again afterwards", desktopName)}
+                    {reopenNote && <span className="block text-xs text-gray-500 dark:text-gray-400">{reopenNote}</span>}
+                  </span>
                 </label>
-                <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                  <input type="checkbox" checked={reopen.remember} onChange={(event) => reopen.setRemember(event.target.checked)} disabled={busy} className="h-4 w-4 accent-orange-600" />
-                  {t("Remember this selection")}
-                </label>
-                <p className="text-xs text-gray-500 dark:text-gray-400">{t("You can change this later in Settings.")}{reopenNote && ` ${reopenNote}`}</p>
-              </>
-            ) : (
-              <p className="text-sm text-gray-500 dark:text-gray-400">{t("No supported desktop app could be identified for reopening.")} {appName} {t("will only be closed.")}</p>
-            )}
-          </div>}
-          {children}
-          {notice && (
-            <p role="status" className="text-sm text-gray-600 dark:text-gray-300">{notice}</p>
+              )}
+              {children}
+              <label className="flex items-center gap-2.5">
+                <input type="checkbox" checked={isRemembered} onChange={(event) => remember(event.target.checked)} disabled={busy} className={check} />
+                {t("Don't ask again")}
+              </label>
+            </div>
           )}
-          {error && (
-            <p role="alert" className="text-sm text-red-600 dark:text-red-300">{error}</p>
+          {!asksReopen && !asksClose && children}
+          {asksClose ? (
+            <details open={close.forceClose || undefined} className="text-gray-600 dark:text-gray-300">
+              <summary className="w-fit underline underline-offset-4">{t("{0} won't close?", appName)}</summary>
+              <label className="mt-3 flex items-start gap-2.5">
+                <input type="checkbox" checked={close.forceClose} onChange={(event) => close.setForceClose(event.target.checked)} disabled={busy} className={`${check} mt-0.5`} />
+                <span>
+                  {t("Force close")} {appName}
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">{t("Stops {0} immediately. Unsaved work may be lost.", appName)}</span>
+                </span>
+              </label>
+            </details>
+          ) : close.forceClose && (
+            <p className="text-red-700 dark:text-red-300">{t("Stops {0} immediately. Unsaved work may be lost.", appName)}</p>
           )}
-          {close.forceClose && (
-            <p className="text-sm text-red-600 dark:text-red-300">{t("Unsaved")} {appName} {t("work may be lost.")}</p>
-          )}
+          {notice && <p role="status" className="text-gray-600 dark:text-gray-300">{notice}</p>}
+          {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}
         </div>
-        <div className="flex shrink-0 justify-end gap-3 p-5 border-t border-gray-100 dark:border-gray-800">
-          <button
-            onClick={onCancel}
-            disabled={busy}
-            className="px-4 py-2.5 text-sm font-medium rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 transition-colors disabled:opacity-50"
-          >
-            {t("Cancel")}
-          </button>
-          <button
-            onClick={onConfirm}
-            disabled={isClosing || reopen?.checking || notice !== undefined}
-            className={`px-4 py-2.5 text-sm font-medium rounded-lg text-white transition-colors disabled:opacity-50 ${close.forceClose ? "bg-red-600 hover:bg-red-700" : "bg-orange-600 hover:bg-orange-700"}`}
-          >
+        <div className="flex shrink-0 gap-2 px-6 pb-6">
+          <button onClick={onCancel} disabled={busy} className="btn btn-line min-h-12 px-5">{t("Cancel")}</button>
+          <button onClick={onConfirm} disabled={isClosing || reopen?.checking || notice !== undefined}
+            className={`btn min-h-12 flex-1 px-5 text-base ${close.forceClose ? "bg-red-700 text-white hover:bg-red-800" : "btn-solid"}`}>
             {isClosing
               ? (close.forceClose ? t("Force closing...") : t("Closing..."))
-              : isSwitch
-                ? t("Close and switch account")
-                : t("Close {0}", appName)}
+              : isSwitch ? t("Switch account") : t("Close {0}", appName)}
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

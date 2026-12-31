@@ -1,5 +1,4 @@
 import { shownWindows, type ShownWindow } from "./lib/trayWindows";
-import { resetCountdown } from "./lib/usageTime";
 import { formatClock } from "./lib/clockFormat";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "./i18n";
@@ -14,7 +13,13 @@ import type {
   ProviderTab,
   UsageInfo,
 } from "./types";
-import { BetaBadge } from "./components/BetaBadge";
+import trayOk from "./assets/scene/tray-ok.webp";
+import trayLow from "./assets/scene/tray-low.webp";
+import trayOut from "./assets/scene/tray-out.webp";
+import { Ring } from "./components/Ring";
+import { Icon } from "./components/Icon";
+import { shortName } from "./lib/accountName";
+import { remaining as percentLeft, tightestWindow, toneOf, usageTone } from "./lib/usageTone";
 import { PROVIDER_LABELS, PROVIDER_TABS, RUNNING_GUARD_PREFIX } from "./lib/providers";
 import { allowQuotaReads, antigravityUsage, readsQuotaAlone } from "./lib/antigravity";
 import { useClaudeAutoWarmup } from "./hooks/useClaudeAutoWarmup";
@@ -37,6 +42,8 @@ const TRAY_REFRESH_EVENT = "tray-refresh";
 const ACCOUNTS_CHANGED_EVENT = "accounts-changed";
 const SWITCH_ACCOUNT_BLOCKED_EVENT = "switch-account-blocked";
 
+const TRAY_IMAGE = { ok: trayOk, low: trayLow, out: trayOut, none: trayOk };
+
 function formatError(err: unknown): string {
   if (!err) return t("Unknown error");
   if (err instanceof Error && err.message) return err.message;
@@ -49,31 +56,7 @@ function formatError(err: unknown): string {
 }
 
 // "plus" -> "Plus". Returns null when there is no usable plan label.
-function formatPlan(plan: string | null): string | null {
-  const trimmed = plan?.trim();
-  if (!trimmed) return null;
-  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-}
-
 // Color classes for a rate-limit window based on remaining %, matching the main app.
-function remainingTone(remaining: number): { text: string; bar: string; dot: string } {
-  if (remaining <= 10) {
-    return { text: "text-red-700 dark:text-red-300", bar: "bg-red-500", dot: "bg-red-500" };
-  }
-  if (remaining <= 30) {
-    return {
-      text: "text-amber-800 dark:text-amber-300",
-      bar: "bg-amber-500",
-      dot: "bg-amber-500",
-    };
-  }
-  return {
-    text: "text-emerald-800 dark:text-emerald-300",
-    bar: "bg-emerald-500",
-    dot: "bg-emerald-500",
-  };
-}
-
 function formatExactResetTime(
   resetAt: number | null | undefined,
   isLongWindow: boolean,
@@ -523,40 +506,34 @@ function TrayMenu() {
   );
 
   const renderWindowBars = (windows: ShownWindow[]) => (
-    <span className="mt-1.5 block space-y-1.5">
+    <span className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1.5">
       {windows.map((w) => {
-        const remaining = Math.min(100, Math.max(0, 100 - w.used));
-        const tone = remainingTone(remaining);
-        const reset = resetCountdown(w.resetAt);
-        const exactReset = formatExactResetTime(w.resetAt, w.isLongWindow);
+        const left = percentLeft(w.used);
+        const reset = formatExactResetTime(w.resetAt, w.isLongWindow);
         return (
-          <span key={w.label} className="block">
-            <span className="flex items-center gap-1">
-              <span className="min-w-0 text-[11px] font-medium text-gray-700 [overflow-wrap:anywhere] dark:text-gray-200">
-                {w.label}
-              </span>
-              <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+          <span key={w.label} className="block min-w-0 text-xs" title={reset ? t("Resets {0}", reset) : undefined}>
+            <span className="flex items-baseline gap-1.5">
+              <span className="shrink-0"><span className="num text-base font-extrabold">{left.toFixed(0)}%</span> {t("left")}</span>
+              <span className="ml-auto min-w-0 truncate text-[0.75rem] text-gray-300">{w.label}</span>
             </span>
-            <span className="mt-0.5 block h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">
-              <span
-                className={`block h-full rounded-full ${tone.bar}`}
-                style={{ width: `${remaining}%` }}
-              />
-            </span>
-            <span className="mt-0.5 flex flex-wrap justify-between gap-x-1 text-[11px] tabular-nums text-gray-600 dark:text-gray-300">
-              <span className={`font-medium ${tone.text}`}>{t("{0}% left", remaining.toFixed(0))}</span>
-              {reset && (
-                <span className="ml-auto text-right">
-                  {reset}
-                  {exactReset && ` • ${exactReset}`}
-                </span>
-              )}
+            <span className="mt-1 block h-2 w-full rounded-full bg-white/15">
+              <span className={`block h-full rounded-full lit lit-${toneOf(left)}`} style={{ width: `${left}%` }} />
             </span>
           </span>
         );
       })}
     </span>
   );
+
+  // The other account with the most left on the limit that would stop it first
+  const candidates = activeTab === "codex"
+    ? accounts.filter((account) => !account.is_active).map(({ id }) => ({ id, usage: usageById[id] }))
+    : providerAccounts.filter((account) => account !== findActive(providerAccounts)).map(({ id }) => ({ id, usage: providerUsageById[id] }));
+  const bestId = candidates.reduce<{ id?: string; left: number }>((best, { id, usage }) => {
+    const tightest = tightestWindow(usage);
+    const left = tightest ? percentLeft(tightest.used) : 0;
+    return left > best.left ? { id, left } : best;
+  }, { left: 10 }).id;
 
   const renderRow = (
     account: Pick<AccountInfo, "id" | "name" | "email" | "plan_type" | "is_active">,
@@ -574,82 +551,56 @@ function TrayMenu() {
     }
   ) => {
     const masked = isMasked ? "blur-sm select-none" : "";
-    const plan = formatPlan(account.plan_type);
     const windows = shownWindows(usage);
+    const tightest = tightestWindow(usage);
+    const left = tightest && percentLeft(tightest.used);
+
+    const switchTitle = isCurrent && stats?.available
+      ? `${formatTokens(sumDailyTokens(stats, 1))} ${t("tokens")} ${t("today")} · ${formatTokens(sumDailyTokens(stats, 7))} ${t("last 7 days")}`
+      : undefined;
+
+    if (isCurrent) {
+      // Laid out like the main window: the limits stand on both sides of the ring
+      return (
+        <button key={account.id} onClick={() => void handleSwitch(account)} disabled={switchingId !== null} title={switchTitle}
+          className="relative mb-1.5 block h-42 w-full rounded-lg text-left">
+          <Ring left={left} className="absolute left-1/2 top-[72px] size-[126px] -translate-1/2 text-[2.5rem]" />
+          {windows.slice(0, 2).map((w, index) => (
+            <span key={w.label} title={t("Resets {0}", formatExactResetTime(w.resetAt, w.isLongWindow) ?? "")} className={`absolute top-[42px] w-20 text-xs ${index ? "right-1.5 text-right" : "left-1.5"}`}>
+              <span className="block truncate font-semibold">{w.label}</span>
+              <span className="block whitespace-nowrap"><span className="num text-2xl font-extrabold leading-7">{percentLeft(w.used).toFixed(0)}%</span> {t("left")}</span>
+              <span className="block whitespace-nowrap text-[0.75rem] leading-4">{t("Resets {0}", formatExactResetTime(w.resetAt, w.isLongWindow) ?? "")}</span>
+            </span>
+          ))}
+          <span className="absolute inset-x-1.5 bottom-0 flex items-end justify-between gap-2">
+            <span className={`min-w-0 text-lg font-bold leading-6 ${masked}`}><span className="block truncate">{shortName(account.name)}</span></span>
+            <span className="flex shrink-0 items-center gap-1 text-sm font-medium"><Icon name="check" className="size-4" />{t("In use")}</span>
+          </span>
+          {windows.length === 0 && usage?.error && <span className="absolute left-1.5 top-2 text-xs">{t("Usage unavailable")}</span>}
+          {details && <span className="absolute inset-x-1.5 top-0 truncate text-xs">{details}</span>}
+        </button>
+      );
+    }
 
     return (
-      <button
-        key={account.id}
-        onClick={() => void handleSwitch(account)}
-        disabled={switchingId !== null}
-        className={`flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors disabled:opacity-60 ${
-          isCurrent
-            ? "bg-gray-100 dark:bg-gray-800"
-            : "hover:bg-gray-100 dark:hover:bg-gray-800"
-        }`}
-      >
-        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
-          {isCurrent && (
-            <svg
-              className="h-4 w-4 text-emerald-500"
-              viewBox="0 0 20 20"
-              fill="currentColor"
-            >
-              <path
-                fillRule="evenodd"
-                d="M16.7 5.3a1 1 0 010 1.4l-7.5 7.5a1 1 0 01-1.4 0L3.3 9.7a1 1 0 011.4-1.4l3.3 3.3 6.8-6.8a1 1 0 011.4 0z"
-                clipRule="evenodd"
-              />
-            </svg>
-          )}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5">
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">
-              <span className={masked}>{account.name}</span>
-            </span>
-            {plan && (
-              <span className="shrink-0 rounded bg-gray-200 px-1.5 py-0.5 text-[10px] font-medium text-gray-700 dark:bg-gray-700 dark:text-gray-200">
-                {plan}
+      <button key={account.id} onClick={() => void handleSwitch(account)} disabled={switchingId !== null}
+        className="tray-row block w-full rounded-xl px-3 py-2 text-left transition-colors disabled:opacity-60">
+        <span className="flex items-center gap-3">
+          <Ring left={left} className="size-11 text-xs" />
+          <span className="block min-w-0 flex-1">
+            <span className="flex min-h-7 items-center gap-2">
+              <span className={`min-w-0 flex-1 font-semibold ${masked}`}><span className="block truncate">{shortName(account.name)}</span></span>
+              <span className={`btn min-h-7 shrink-0 px-2.5 text-xs ${account.id === bestId ? "btn-solid" : "btn-line"}`}>
+                {switchingId === account.id ? t("Switching...") : t("Switch")}
               </span>
-            )}
+            </span>
+            {windows.length > 0 ? null
+              : usage?.error ? <span className="block truncate text-xs">{t("Usage unavailable")}</span>
+              : account.email ? <span className={`block truncate text-xs text-gray-300 ${masked}`}>{account.email}</span> : null}
+            {details && <span className="mt-1 block text-xs text-gray-200">{details}</span>}
           </span>
-          {windows.length > 0 ? (
-            renderWindowBars(windows)
-          ) : usage?.error ? (
-            <span className="block truncate text-xs text-red-500 dark:text-red-400">
-              {t("Usage unavailable")}
-            </span>
-          ) : account.email ? (
-            <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
-              <span className={masked}>{account.email}</span>
-            </span>
-          ) : null}
-          {details && (
-            <span className="mt-1 block text-[11px] text-gray-500 dark:text-gray-400">
-              {details}
-            </span>
-          )}
-          {isCurrent && stats?.available && (
-            <span className="mt-2 grid grid-cols-2 gap-1.5">
-              <span className="rounded-md bg-white px-2 py-1 text-[11px] text-gray-600 shadow-sm dark:bg-gray-950 dark:text-gray-300">
-                <span className="block font-medium text-gray-900 dark:text-gray-100">
-                  {formatTokens(sumDailyTokens(stats, 1))}
-                </span>
-                <span>{t("today")}</span>
-              </span>
-              <span className="rounded-md bg-white px-2 py-1 text-[11px] text-gray-600 shadow-sm dark:bg-gray-950 dark:text-gray-300">
-                <span className="block font-medium text-gray-900 dark:text-gray-100">
-                  {formatTokens(sumDailyTokens(stats, 7))}
-                </span>
-                <span>{t("last 7 days")}</span>
-              </span>
-            </span>
-          )}
         </span>
-        {switchingId === account.id && (
-          <span className="shrink-0 text-xs text-gray-400">...</span>
-        )}
+        {windows.length > 0 && renderWindowBars(windows)}
       </button>
     );
   };
@@ -683,55 +634,14 @@ function TrayMenu() {
               .catch((err) => setError(formatError(err))),
         };
 
-  return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-gray-900 shadow-2xl dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
-      <div
-        className={`flex items-center border-b border-gray-100 px-3 py-2 dark:border-gray-800 ${
-          activeTab === "codex" ? "gap-2" : "gap-1.5"
-        }`}
-      >
-        <div className="flex h-6 w-6 items-center justify-center rounded-md bg-black text-xs font-bold text-white">
-          C
-        </div>
-        <span className="whitespace-nowrap text-sm font-semibold">
-          {/* The whole title does not fit next to the badge and the buttons */}
-          {PROVIDER_LABELS[activeTab]}
-          {activeTab !== "antigravity" && " Switcher"}
-        </span>
-        {activeTab !== "codex" && <BetaBadge />}
-        {auto && (
-          <button
-            onClick={auto.onToggle}
-            disabled={auto.isDisabled}
-            aria-pressed={auto.isOn}
-            title={
-              t("{0} auto warm-up{1}", auto.isOn ? t("Disable") : t("Enable"), activeTab === "antigravity" ? "" : t(" for all accounts"))
-            }
-            className={`ml-auto whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
-              auto.isOn
-                ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:text-emerald-300 dark:hover:bg-emerald-900/30"
-                : "bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-            }`}
-          >
-            {activeTab === "codex" && !auto.isOn && warmup?.accountIds.length
-              ? t("Auto: custom")
-              : t("Auto: {0}", auto.isOn ? t("on") : t("off"))}
-          </button>
-        )}
-        <button
-          onClick={() => void handleRefresh()}
-          disabled={refreshing}
-          title={t("Refresh usage")}
-          className={`${auto ? "" : "ml-auto"} flex h-6 w-6 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100`}
-        >
-          <span className={`text-base leading-none ${refreshing ? "inline-block animate-spin" : ""}`}>
-            ↻
-          </span>
-        </button>
-      </div>
+  const shownTone = usageTone(activeTab === "codex" ? usageById[accounts.find((account) => account.is_active)?.id ?? ""]
+    : activeTab === "antigravity" ? (antigravityQuota ? antigravityUsage(antigravityQuota) : undefined)
+    : activeProviderAccount && providerUsageById[activeProviderAccount.id]);
 
+  return (
+    <div className="tray dark flex h-screen w-screen flex-col overflow-hidden rounded-xl text-gray-100" style={{ backgroundImage: `url(${TRAY_IMAGE[shownTone]})` }}>
       {/* Provider tabs */}
-      <div className="flex items-center gap-1 border-b border-gray-100 px-2 py-1.5 dark:border-gray-800">
+      <div className="flex items-center gap-0.5 p-1.5">
         {PROVIDER_TABS.map((tab) => {
           const selected = activeTab === tab;
           return (
@@ -742,30 +652,35 @@ function TrayMenu() {
                 openTab(tab);
                 selectTrayTab(tab, true);
               }}
-              className={`flex-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
-                selected
-                  ? "bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900"
-                  : "text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
-              }`}
+              aria-current={selected ? "page" : undefined}
+              className="btn btn-field tab min-h-8 px-2.5"
             >
               {PROVIDER_LABELS[tab]}
             </button>
           );
         })}
+        <button
+          onClick={() => void handleRefresh()}
+          disabled={refreshing}
+          title={t("Refresh usage")}
+          className="btn btn-icon btn-field ml-auto min-h-8 w-8"
+        >
+          <Icon name="refresh" className={`size-4 ${refreshing ? "animate-spin" : ""}`} />
+        </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-1.5">
+      <div className="flex-1 space-y-1.5 overflow-y-auto px-1.5">
         {loading ? (
-          <div className="px-2 py-6 text-center text-xs text-gray-500 dark:text-gray-400">
+          <div className="px-2 py-6 text-center text-xs text-gray-200">
             {t("Loading...")}
           </div>
         ) : activeTab === "codex" ? (
           accounts.length === 0 ? (
-            <div className="px-2 py-6 text-center text-xs text-gray-500 dark:text-gray-400">
-              {t("No accounts configured")}
+            <div className="px-2 py-6 text-center text-xs text-gray-200">
+              {t("No accounts yet")}
             </div>
           ) : (
-            accounts.map((account) =>
+            [...accounts].sort((a, b) => Number(b.is_active) - Number(a.is_active)).map((account) =>
               renderRow(account, usageById[account.id], {
                 isCurrent: account.is_active,
                 isMasked: account.is_masked,
@@ -787,16 +702,16 @@ function TrayMenu() {
               { isCurrent: true, isMasked: maskedIds.has("antigravity") }
             )
           ) : (
-            <div className="px-2 py-6 text-center text-xs text-gray-500 dark:text-gray-400">
+            <div className="px-2 py-6 text-center text-xs text-gray-200">
               {t("Usage not read yet. Select ↻ to read it.")}
             </div>
           )
         ) : providerAccounts.length === 0 ? (
-          <div className="px-2 py-6 text-center text-xs text-gray-500 dark:text-gray-400">
-            {t("No accounts configured")}
+          <div className="px-2 py-6 text-center text-xs text-gray-200">
+            {t("No accounts yet")}
           </div>
         ) : (
-          providerAccounts.map((account) => {
+          [...providerAccounts].sort((a, b) => Number(b === activeProviderAccount) - Number(a === activeProviderAccount)).map((account) => {
             const sides = describeSides(account);
             return renderRow(account, providerUsageById[account.id], {
               isCurrent: account === activeProviderAccount,
@@ -820,7 +735,7 @@ function TrayMenu() {
           <button
             onClick={() => void handleDockDisplayMode("show_in_dock")}
             aria-pressed={dockDisplayMode === "show_in_dock"}
-            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+            className={`rounded-md px-2 py-1 text-xs font-semibold transition-colors ${
               dockDisplayMode === "show_in_dock"
                 ? "bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900"
                 : "bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
@@ -831,7 +746,7 @@ function TrayMenu() {
           <button
             onClick={() => void handleDockDisplayMode("menu_bar_only")}
             aria-pressed={dockDisplayMode === "menu_bar_only"}
-            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+            className={`rounded-md px-2 py-1 text-xs font-semibold transition-colors ${
               dockDisplayMode === "menu_bar_only"
                 ? "bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900"
                 : "bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
@@ -842,17 +757,27 @@ function TrayMenu() {
         </div>
       )}
 
-      <div className="flex items-center gap-1 border-t border-gray-100 p-1.5 dark:border-gray-800">
-        <button
-          onClick={() => void invokeBackend("open_main_window")}
-          className="flex-1 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-gray-100 dark:hover:bg-gray-800"
-        >
-          {t("Open Codex Switcher")}
+      <div className="flex items-center gap-0.5 p-1.5">
+        <button onClick={() => void invokeBackend("open_main_window")} className="btn btn-field min-h-8 px-2">
+          {t("Open window")}
         </button>
-        <button
-          onClick={() => void invokeBackend("quit_app")}
-          className="rounded-lg px-2 py-1.5 text-sm text-gray-500 transition-colors hover:bg-gray-100 hover:text-red-600 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-red-400"
-        >
+        {auto && (
+          <button
+            onClick={auto.onToggle}
+            disabled={auto.isDisabled}
+            aria-pressed={auto.isOn}
+            title={
+              t("{0} auto warm-up{1}", auto.isOn ? t("Disable") : t("Enable"), activeTab === "antigravity" ? "" : t(" for all accounts"))
+            }
+            className="btn btn-field ml-auto min-h-8 px-2"
+          >
+            <Icon name="bolt" className="size-4" />
+            {activeTab === "codex" && !auto.isOn && warmup?.accountIds.length
+              ? t("Warm-up: {0}", `${warmup.accountIds.length}/${accounts.length}`)
+              : t("Warm-up: {0}", auto.isOn ? t("on") : t("off"))}
+          </button>
+        )}
+        <button onClick={() => void invokeBackend("quit_app")} className="btn btn-field min-h-8 px-2">
           {t("Quit")}
         </button>
       </div>

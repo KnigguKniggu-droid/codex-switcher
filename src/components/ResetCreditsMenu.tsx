@@ -5,44 +5,6 @@ import { t } from "../i18n";
 import type { AccountResetCredits } from "../types";
 import { formatResetCreditDateTime, getResetCreditDetails } from "../lib/resetCredits";
 
-function getResetCreditsTone(expiresAt: string | null): {
-  container: string;
-  badge: string;
-  text: string;
-} {
-  const fallback = {
-    container: "border-sky-200 bg-sky-50/70 dark:border-sky-800 dark:bg-sky-950/30",
-    badge: "border-sky-200 bg-sky-100 text-sky-700 dark:border-sky-700 dark:bg-sky-900/50 dark:text-sky-300",
-    text: "text-sky-700/80 dark:text-sky-300/80",
-  };
-
-  if (!expiresAt) return fallback;
-
-  const expiry = new Date(expiresAt);
-  if (Number.isNaN(expiry.getTime())) return fallback;
-
-  const remainingMs = expiry.getTime() - Date.now();
-  const dayMs = 24 * 60 * 60 * 1000;
-
-  if (remainingMs <= 3 * dayMs) {
-    return {
-      container: "border-red-200 bg-red-50/70 dark:border-red-800 dark:bg-red-950/30",
-      badge: "border-red-200 bg-red-100 text-red-700 dark:border-red-700 dark:bg-red-900/50 dark:text-red-300",
-      text: "text-red-700/80 dark:text-red-300/80",
-    };
-  }
-
-  if (remainingMs <= 10 * dayMs) {
-    return {
-      container: "border-amber-200 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/30",
-      badge: "border-amber-200 bg-amber-100 text-amber-700 dark:border-amber-700 dark:bg-amber-900/50 dark:text-amber-300",
-      text: "text-amber-700/80 dark:text-amber-300/80",
-    };
-  }
-
-  return fallback;
-}
-
 function formatExpiryDetail(expiresAt: string | null, compact = false): string {
   const expiry = formatResetCreditDateTime(expiresAt, { compact });
   if (expiry === "No expiry" || expiry === "Expiry unavailable") return t(expiry);
@@ -71,13 +33,18 @@ export function ResetCreditsMenu({
   automatic,
   resetCredits,
   unverified,
+  onField = false,
+  isOpen,
+  setIsOpen,
 }: {
   accountName: string | null;
   automatic?: AutomaticReset;
   resetCredits: AccountResetCredits | null;
   unverified: boolean;
+  onField?: boolean;
+  isOpen: boolean;
+  setIsOpen: (isOpen: boolean) => void;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
   const [error, setError] = useState("");
   const titleId = useId();
   const hintId = useId();
@@ -97,19 +64,21 @@ export function ResetCreditsMenu({
     if (closeRequested.current && !error) setIsOpen(false);
     else checkbox.current?.focus({ preventScroll: true });
     closeRequested.current = false;
-  }, [isOpen, saving, error]);
+  }, [isOpen, saving, error, setIsOpen]);
 
   const { count, available, nextExpiry } = getResetCreditDetails(resetCredits);
   if (!automatic && !count) return null;
 
   const unknownDetails = Math.max(0, count - available.length);
+  const expiryDate = nextExpiry ? new Date(nextExpiry) : null;
+  const lastDay = expiryDate && !Number.isNaN(expiryDate.getTime())
+    ? new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(expiryDate) : null;
   const countLabel = count === 1 ? t("1 reset") : t("{0} resets", count);
-  const tone = getResetCreditsTone(nextExpiry);
   const setting = automatic?.enabled ? t("Auto-reset on") : t("Auto-reset off");
 
   return (
     <>
-      <button
+      {(count > 0 || automatic?.enabled) && <button
         type="button"
         aria-expanded={isOpen}
         aria-haspopup="dialog"
@@ -118,21 +87,17 @@ export function ResetCreditsMenu({
           setError("");
           setIsOpen(true);
         }}
-        className={`flex min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-xs transition-colors ${count
-          ? `border hover:brightness-95 ${tone.container} ${tone.text}`
-          : `hover:bg-gray-100 dark:hover:bg-gray-800 ${automatic?.enabled
-            ? "text-emerald-700 dark:text-emerald-300" : "text-gray-500 dark:text-gray-400"}`}`}
+        className={`flex min-w-0 max-w-full items-center gap-1 rounded py-0.5 ${onField
+          ? "text-white/85 hover:bg-black/20 hover:text-white"
+          : `hover:bg-gray-200 dark:hover:bg-gray-800 text-gray-100`}`}
         title={nextExpiry ? `${countLabel} · ${formatExpiryDetail(nextExpiry)}`
           : count ? countLabel : t("Automatic reset settings")}
       >
         {count > 0 && (
           <>
-            <span className="shrink-0 font-medium">{countLabel}</span>
-            {nextExpiry && (
-              <span className={`truncate ${automatic?.enabled ? "hidden @min-[46rem]:inline" : ""}`}>
-                · {formatExpiryDetail(nextExpiry, true)}
-              </span>
-            )}
+            <span className="truncate font-medium">
+              {!lastDay ? countLabel : count === 1 ? t("1 reset until {0}", lastDay) : t("{0} resets, next until {1}", count, lastDay)}
+            </span>
           </>
         )}
         {(!count || automatic?.enabled) && (
@@ -141,24 +106,25 @@ export function ResetCreditsMenu({
         <svg className="h-3 w-3 shrink-0" viewBox="0 0 12 12" fill="none" aria-hidden="true">
           <path d="m4.5 3 3 3-3 3" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
         </svg>
-      </button>
+      </button>}
 
       {isOpen && (
         <Modal labelledBy={titleId} describedBy={accountId} onCancel={close}>
           <div className="flex max-h-[calc(100dvh-2rem)] flex-col text-left text-sm">
             <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-5 sm:p-6 [@media(max-height:28rem)]:space-y-2 [@media(max-height:28rem)]:py-3">
               <div>
-                <h2 id={titleId} className="text-lg font-semibold">{t("Reset credits")}</h2>
+                <h2 id={titleId} className="text-3xl font-bold tracking-[-0.022em]">{t("Reset credits")}</h2>
                 <p id={accountId} className="truncate text-gray-500 dark:text-gray-400">{accountName || t("Account details hidden")}</p>
+                <p className="mt-3 text-pretty">{t("A reset credit refills this account's usage before the normal reset time.")}</p>
               </div>
               {automatic && (
-                <div className="rounded-xl bg-gray-50 p-3 dark:bg-gray-800">
+                <div>
                   <label className="flex cursor-pointer items-start gap-2 font-medium">
                     <input
                       ref={checkbox}
                       type="checkbox"
                       aria-describedby={hintId}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
+                      className="mt-0.5 h-4 w-4 shrink-0"
                       checked={automatic.enabled}
                       disabled={saving}
                       onChange={event => {
@@ -169,7 +135,7 @@ export function ResetCreditsMenu({
                     {t("Use resets in the last minute before expiry")}
                   </label>
                   <p id={hintId} className="ml-6 mt-1 text-xs leading-relaxed text-gray-600 dark:text-gray-300">
-                    {t("This spends a reset credit on this account even if quota remains. Keep the desktop app or Web server running.")}
+                    {t("Uses the credit even if you still have usage left. Codex Switcher must be open.")}
                   </p>
                   {error && <p role="alert" className="mt-2 text-xs leading-relaxed text-red-600 dark:text-red-400">{error}</p>}
                   {automatic.last && (
@@ -194,12 +160,9 @@ export function ResetCreditsMenu({
                     <p className="mt-2 text-gray-600 dark:text-gray-300">{formatExpiryDetail(nextExpiry)}</p>
                   )}
                   <ol className="divide-y divide-gray-100 dark:divide-gray-800">
-                    {available.map((credit, index) => (
+                    {available.map((credit) => (
                       <li key={credit.id} className="flex items-start gap-2.5 py-2">
-                        <span className={`flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-xs font-medium ${getResetCreditsTone(credit.expires_at).badge}`}>
-                          {index + 1}
-                        </span>
-                        <div className="min-w-0">
+                                                <div className="min-w-0">
                           {credit.title?.trim() && <p className="truncate font-medium">{credit.title}</p>}
                           <p className="text-gray-600 dark:text-gray-300">{formatExpiryDetail(credit.expires_at)}</p>
                         </div>
@@ -216,13 +179,13 @@ export function ResetCreditsMenu({
                 </div>
               ) : !unverified && <p role="status">{t("Checking resets…")}</p>}
             </div>
-            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-gray-100 px-5 py-3 sm:px-6 dark:border-gray-800 [@media(max-height:28rem)]:py-2">
+            <div className="flex shrink-0 items-center justify-end gap-2 px-5 py-3 sm:px-6 [@media(max-height:28rem)]:py-2">
               {available.length > 0 && <p className="mr-auto text-xs text-gray-500 dark:text-gray-400">{t("Times shown in your local time")}</p>}
               <button
                 type="button"
                 onClick={close}
                 disabled={saving}
-                className="shrink-0 rounded-lg bg-gray-900 px-4 py-2 font-medium text-white disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900"
+                className="btn btn-solid px-5"
               >
                 {saving ? t("Working…") : t("Done")}
               </button>

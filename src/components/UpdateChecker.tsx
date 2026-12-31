@@ -1,8 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { t } from "../i18n";
 import type { Update } from "@tauri-apps/plugin-updater";
-import { isTauriRuntime } from "../lib/platform";
+import { isTauriRuntime, openExternalUrl } from "../lib/platform";
 import { installUpdate, type UpdateInstallationStatus } from "../lib/updateInstallation";
+
+/**
+ * This is a changed copy of Codex Switcher. An official update would replace it, so nothing
+ * is offered or installed by itself. Looking by hand only names the new version.
+ */
+const IS_OWN_BUILD = true;
+const RELEASES_URL = "https://github.com/Lampese/codex-switcher/releases";
 
 export const CHECK_FOR_UPDATES_EVENT = "codex-switcher:check-for-updates";
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -70,6 +77,7 @@ export function UpdateChecker() {
 
     const handleManualCheck = () => { void checkForUpdate(true); };
     window.addEventListener(CHECK_FOR_UPDATES_EVENT, handleManualCheck);
+    if (IS_OWN_BUILD) return () => window.removeEventListener(CHECK_FOR_UPDATES_EVENT, handleManualCheck);
     void checkForUpdate();
 
     const interval = window.setInterval(() => {
@@ -90,6 +98,10 @@ export function UpdateChecker() {
 
   const handleDownloadAndInstall = async () => {
     if (status.kind !== "available") return;
+    if (IS_OWN_BUILD) {
+      void openExternalUrl(RELEASES_URL);
+      return;
+    }
     const { update } = status;
 
     try {
@@ -134,7 +146,7 @@ export function UpdateChecker() {
             <p className="text-sm font-medium text-gray-900 dark:text-gray-100" role="status">
               {t("Checking for updates...")}
             </p>
-            <button type="button" onClick={() => setDismissed(true)} className="px-3 py-1.5 text-xs font-medium rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300">
+            <button type="button" onClick={() => setDismissed(true)} className="btn btn-quiet px-4 text-xs min-h-8">
               {t("Dismiss")}
             </button>
           </div>
@@ -144,7 +156,7 @@ export function UpdateChecker() {
             <p className="text-sm font-medium text-gray-900 dark:text-gray-100" role="status">
               {t("Codex Switcher is up to date.")}
             </p>
-            <button onClick={() => setDismissed(true)} className="px-3 py-1.5 text-xs font-medium rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300">
+            <button onClick={() => setDismissed(true)} className="btn btn-quiet px-4 text-xs min-h-8">
               {t("Dismiss")}
             </button>
           </div>
@@ -155,24 +167,24 @@ export function UpdateChecker() {
               <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
                 {t("Update available: v")}{status.update.version}
               </p>
-              {status.update.body && (
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">
-                  {status.update.body}
+              {(IS_OWN_BUILD || status.update.body) && (
+                <p className={`mt-0.5 text-xs text-gray-500 dark:text-gray-400 ${IS_OWN_BUILD ? "text-pretty" : "truncate"}`}>
+                  {IS_OWN_BUILD ? t("This copy has its own fixes and design. Official updates would replace them, so none install by themselves.") : status.update.body}
                 </p>
               )}
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 onClick={() => setDismissed(true)}
-                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 transition-colors"
+                className="btn btn-quiet px-4 text-xs min-h-8"
               >
                 {t("Later")}
               </button>
               <button
                 onClick={handleDownloadAndInstall}
-                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-gray-900 hover:bg-gray-800 dark:bg-gray-100 dark:hover:bg-gray-200 text-white dark:text-gray-900 transition-colors"
+                className="btn btn-solid px-5 text-xs min-h-8"
               >
-                {t("Update")}
+                {IS_OWN_BUILD ? t("See what's new") : t("Update")}
               </button>
             </div>
           </div>
@@ -215,13 +227,13 @@ export function UpdateChecker() {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 onClick={() => setDismissed(true)}
-                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 transition-colors"
+                className="btn btn-quiet px-4 text-xs min-h-8"
               >
                 {t("Later")}
               </button>
               <button
                 onClick={handleRelaunch}
-                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-gray-900 hover:bg-gray-800 dark:bg-gray-100 dark:hover:bg-gray-200 text-white dark:text-gray-900 transition-colors"
+                className="btn btn-solid px-5 text-xs min-h-8"
               >
                 {t("Restart")}
               </button>
@@ -236,7 +248,7 @@ export function UpdateChecker() {
             </p>
             <button
               onClick={() => setDismissed(true)}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 transition-colors shrink-0 ml-2"
+              className="btn btn-quiet px-4 text-xs min-h-8"
             >
               {t("Dismiss")}
             </button>

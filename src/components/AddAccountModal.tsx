@@ -8,6 +8,7 @@ import {
   type FileSource,
 } from "../lib/platform";
 
+import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import type { AccountInfo, OAuthLoginInfo } from "../types";
 import type { Addition, ImportReport, Replacement } from "../lib/accountImport";
@@ -203,7 +204,7 @@ export function AddAccountModal({
       <Modal key="result" labelledBy="import-title" onCancel={loading ? undefined : handleClose}>
         <div className="flex max-h-[calc(100dvh-2rem)] flex-col text-sm">
           <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-5 [overflow-wrap:anywhere]">
-            <h2 id="import-title" className="text-lg font-semibold">
+            <h2 id="import-title" className="text-xl font-semibold">
               {replacement ? t("Replace saved login?") : t("Import results")}
             </h2>
             {replacement && (
@@ -224,7 +225,7 @@ export function AddAccountModal({
                   ].map(([label, count]) => (
                     <div key={label}>
                       <dt className="text-xs text-gray-600 dark:text-gray-300">{label}</dt>
-                      <dd className="mt-1 text-lg font-semibold tabular-nums">{count}</dd>
+                      <dd className="mt-1 text-xl font-semibold tabular-nums">{count}</dd>
                     </div>
                   ))}
                 </dl>
@@ -240,12 +241,12 @@ export function AddAccountModal({
               </>
             )}
           </div>
-          <div className="flex shrink-0 justify-end gap-2 border-t border-gray-100 px-5 py-3 font-medium dark:border-gray-800">
-            <button onClick={handleClose} disabled={loading} className="rounded-lg bg-gray-100 px-4 py-2 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700">
+          <div className="flex shrink-0 justify-end gap-2 px-5 py-3 font-medium">
+            <button onClick={handleClose} disabled={loading} className="btn btn-quiet px-4">
               {report ? t("Done") : t("Cancel")}
             </button>
             {replacement && (
-              <button onClick={handleReplace} disabled={loading} className="rounded-lg bg-gray-900 px-4 py-2 text-white hover:bg-gray-800 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200">
+              <button onClick={handleReplace} disabled={loading} className="btn btn-solid px-5">
                 {loading ? t("Please wait...") : t("Replace login")}
               </button>
             )}
@@ -259,20 +260,20 @@ export function AddAccountModal({
     <Modal labelledBy="add-account-title" onCancel={importing ? undefined : handleClose}>
       <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between pl-5 pr-3 py-3 border-b border-gray-100 dark:border-gray-800 [@media(max-height:28rem)]:py-1.5">
-          <h2 id="add-account-title" className="text-lg font-semibold text-gray-900 dark:text-gray-100">{reloginAccount ? t("Sign in again") : t("Add Account")}</h2>
+        <div className="flex shrink-0 items-center justify-between pl-5 pr-3 py-3 [@media(max-height:28rem)]:py-1.5">
+          <h2 id="add-account-title" className="text-3xl tracking-[-0.022em] font-semibold text-gray-900 dark:text-gray-100">{reloginAccount ? t("Sign in again") : t("Add account")}</h2>
           <button
             onClick={handleClose}
             disabled={importing}
             aria-label={t("Close")}
             className="grid size-8 shrink-0 place-items-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-gray-500 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
           >
-            ✕
+            <Icon name="close" className="mx-auto size-4.5" />
           </button>
         </div>
 
         {/* Tabs */}
-        {!reloginAccount && !login && <div className="flex shrink-0 border-b border-gray-100 dark:border-gray-800">
+        {!reloginAccount && !login && <div className="flex shrink-0">
           {(["oauth", "import"] as Tab[]).map((tab) => (
             <button
               key={tab}
@@ -284,11 +285,11 @@ export function AddAccountModal({
                 setError(null);
               }}
               className={`flex-1 px-4 py-3 text-sm font-medium transition-colors ${activeTab === tab
-                  ? "text-gray-900 dark:text-gray-100 border-b-2 border-gray-900 dark:border-gray-100 -mb-px"
+                  ? "text-gray-900 dark:text-gray-100 border-b-2 border-gray-950 dark:border-white -mb-px"
                   : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
                 }`}
             >
-              {tab === "oauth" ? t("ChatGPT Login") : t("Import File")}
+              {tab === "oauth" ? t("Sign in") : t("From a file")}
             </button>
           ))}
         </div>}
@@ -328,10 +329,9 @@ export function AddAccountModal({
               {login ? (
                 <div className="space-y-3 [@media(max-height:28rem)]:space-y-2">
                   <p role="status" className="flex items-center gap-2 font-medium text-gray-800 dark:text-gray-200">
-                    <span aria-hidden="true" className="size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none" />
-                    {t("Waiting for browser login…")}
+                    {t("Your sign-in link is ready")}
                   </p>
-                  <p>{t("Open the link and sign in within five minutes.")}</p>
+                  <p>{t("Open it and sign in within five minutes. This window then closes by itself.")}</p>
                   <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 p-2 dark:border-gray-700 dark:bg-gray-800">
                     <input
                       ref={link}
@@ -356,7 +356,7 @@ export function AddAccountModal({
                   )}
                 </div>
               ) : (
-                <p>{t("Generate a link to sign in to ChatGPT in your browser.")}</p>
+                <p>{t("You sign in to ChatGPT in your browser. Your password never passes through this app.")}</p>
               )}
             </div>
           )}
@@ -373,7 +373,7 @@ export function AddAccountModal({
                 <button
                   onClick={handleSelectFile}
                   disabled={loading}
-                  className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors whitespace-nowrap"
+                  className="btn btn-quiet px-4 whitespace-nowrap"
                 >
                   {t("Browse...")}
                 </button>
@@ -393,11 +393,11 @@ export function AddAccountModal({
         </div>
 
         {/* Footer */}
-        <div className="flex shrink-0 gap-3 px-5 py-4 border-t border-gray-100 dark:border-gray-800 [@media(max-height:28rem)]:py-2">
+        <div className="flex shrink-0 justify-end gap-2 px-5 pb-5 pt-1 [@media(max-height:28rem)]:py-2">
           <button
             onClick={handleClose}
             disabled={importing}
-            className="flex-1 px-2 py-2.5 text-sm font-medium rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 transition-colors"
+            className="btn btn-quiet px-4"
           >
             {t("Cancel")}
           </button>
@@ -405,12 +405,12 @@ export function AddAccountModal({
             ref={openButton}
             onClick={login ? openLink : activeTab === "oauth" ? handleOAuthLogin : handleImportFile}
             disabled={loading}
-            className="flex-[2] px-2 py-2.5 text-sm font-medium rounded-lg bg-gray-900 sm:flex-1 hover:bg-gray-800 dark:bg-gray-100 dark:hover:bg-gray-200 text-white dark:text-gray-900 transition-colors disabled:opacity-50"
+            className="btn btn-solid px-5"
           >
             {login ? t("Open sign-in page") : loading
               ? t("Please wait...")
               : activeTab === "oauth"
-                ? t("Generate Login Link")
+                ? t("Get sign-in link")
                 : t("Import")}
           </button>
         </div>

@@ -1,9 +1,12 @@
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { t } from "../i18n";
 import type { UsageInfo } from "../types";
+import { limitWindows, remaining, tightestWindow, usageTone } from "../lib/usageTone";
+import { Icon } from "./Icon";
 import { Select } from "./Select";
 
 export type AccountSort =
+  | "best_first"
   | "deadline_asc"
   | "deadline_desc"
   | "remaining_desc"
@@ -40,7 +43,15 @@ interface AccountListProps<T extends ListedAccount> {
    * Without a key of its own, the card of the active account stays in place and
    * shows the new account after a switch.
    */
-  renderCard: (account: T) => ReactNode;
+  renderCard: (account: T, isBest?: boolean, suggestion?: T, wait?: { account: T; at: number }) => ReactNode;
+  /** Leaves out accounts that cannot be switched to yet. */
+  canSwitch?: (account: T) => boolean;
+  /** Actions for all accounts, beside the heading of the list. */
+  toolbar?: ReactNode;
+  /** Reports that belong above the list. */
+  notices?: ReactNode;
+  /** A quiet line under the list. */
+  footer?: ReactNode;
 }
 
 function getPreferredUsedPercent(usage: UsageInfo | undefined): number | null | undefined {
@@ -88,7 +99,16 @@ function sortAccounts<T extends ListedAccount>(accounts: T[], sort: AccountSort)
     return Math.max(0, 100 - usedPercent);
   };
 
+  const getTightest = (usage: UsageInfo | undefined) => {
+    const tightest = tightestWindow(usage);
+    return tightest ? remaining(tightest.used) : -1;
+  };
+
   return [...accounts].sort((a, b) => {
+    if (sort === "best_first") {
+      const difference = getTightest(b.usage) - getTightest(a.usage);
+      if (difference !== 0) return difference;
+    }
     if (
       sort === "subscription_asc" ||
       sort === "subscription_desc"
@@ -160,6 +180,10 @@ export function AccountList<T extends ListedAccount>({
   onSortChange,
   hasExpiry = false,
   renderCard,
+  canSwitch,
+  toolbar,
+  notices,
+  footer,
 }: AccountListProps<T>) {
   const normalizedQuery = searchQuery?.trim().toLowerCase() ?? "";
   const shownSort = !hasExpiry && sort.startsWith("subscription") ? "deadline_asc" : sort;
@@ -172,57 +196,123 @@ export function AccountList<T extends ListedAccount>({
   );
   const isActiveVisible =
     activeAccount !== undefined && matchesSearch(activeAccount, normalizedQuery);
+  // The one worth switching to: most left on the limit that would stop it first
+  const best = useMemo(() => {
+    let found: { account: T; left: number } | undefined;
+    for (const account of otherAccounts) {
+      const tightest = tightestWindow(account.usage);
+      const left = tightest ? remaining(tightest.used) : 0;
+      if (left > 10 && canSwitch?.(account) !== false && (!found || left > found.left)) found = { account, left };
+    }
+    return found;
+  }, [otherAccounts, canSwitch]);
+  const activeTightest = tightestWindow(activeAccount?.usage);
+  const suggestion = best && best.left > (activeTightest ? remaining(activeTightest.used) : 0) ? best.account : undefined;
+  // The active account says it itself once it runs low
+  const activeTone = usageTone(activeAccount?.usage);
+  const isSaidAbove = isActiveVisible && (activeTone === "low" || activeTone === "out" || !!activeAccount?.usage?.error);
+  // With nowhere to go, the account that has room again first
+  const wait = useMemo(() => {
+    if (best || accounts.length < 2) return undefined;
+    let first: { account: T; at: number } | undefined;
+    for (const account of accounts) {
+      if (account !== activeAccount && canSwitch?.(account) === false) continue;
+      const full = limitWindows(account.usage).filter((limit) => remaining(limit.used) <= 10);
+      if (full.length === 0 || full.some((limit) => !limit.resetsAt)) continue;
+      const at = Math.max(...full.map((limit) => limit.resetsAt!));
+      if (!first || at < first.at) first = { account, at };
+    }
+    return first;
+  }, [accounts, activeAccount, best, canSwitch]);
   const accountsLabel = label ? `${label} ${t("accounts")}` : t("accounts");
 
+  // After a switch the rows slide to their new places
+  const list = useRef<HTMLDivElement>(null);
+  const spots = useRef(new Map<string, { x: number; y: number }>());
+  const order = visibleOtherAccounts.map((account) => account.id).join();
+  useLayoutEffect(() => {
+    const isStill = !!normalizedQuery || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const next = new Map<string, { x: number; y: number }>();
+    for (const row of list.current?.querySelectorAll<HTMLElement>("[data-glass]") ?? []) {
+      const id = row.dataset.glass!;
+      const old = spots.current.get(id);
+      const spot = { x: row.offsetLeft, y: row.offsetTop };
+      next.set(id, spot);
+      if (isStill || spots.current.size === 0 || (old?.x === spot.x && old.y === spot.y)) continue;
+      if (old === undefined) row.animate({ opacity: [0, 1] }, { duration: 200, delay: 260, fill: "backwards" });
+      else {
+        // Glass drawn by the scene would come a frame late, so a moving tile carries its own
+        row.dataset.moving = "";
+        const slide = row.animate({ transform: [`translate(${old.x - spot.x}px, ${old.y - spot.y}px)`, "none"] }, { duration: 280, delay: 120, fill: "backwards", easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+        slide.onfinish = slide.oncancel = () => { delete row.dataset.moving; };
+      }
+    }
+    spots.current = next;
+  }, [order, normalizedQuery]);
+
+  // Ctrl+1 switches to the first account of the list, Ctrl+2 to the second
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.repeat || !/^[1-9]$/.test(event.key)) return;
+      if (document.querySelector("dialog[open]")) return;
+      const button = list.current?.children[Number(event.key) - 1]?.querySelector<HTMLButtonElement>("[data-go]");
+      if (!button) return;
+      event.preventDefault();
+      button.click();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const page = (children: ReactNode) => (
+    <div className="w-full px-4 pb-4 sm:px-6">
+      {notices}
+      {children}
+      {footer}
+    </div>
+  );
+
   if (loading && accounts.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20">
-        <div className="animate-spin h-10 w-10 border-2 border-gray-900 dark:border-gray-100 border-t-transparent rounded-full mb-4"></div>
-        <p className="text-gray-500 dark:text-gray-400">{t("Loading")} {accountsLabel}...</p>
+    return page(
+      <div role="status" className="flex min-h-[calc(var(--s)+4rem)] flex-col justify-end">
+        <p className="verdict">{t("Loading your accounts")}</p>
+        <span className="sr-only">{accountsLabel}</span>
       </div>
     );
   }
 
   if (error) {
-    if (renderError) return <>{renderError(error)}</>;
-    return (
-      <div className="text-center py-6 min-[720px]:py-16 [@media(max-height:36rem)]:py-2">
-        <div className="text-red-600 dark:text-red-300 mb-2">{t("Failed to load")} {accountsLabel}</div>
-        <p className="text-sm text-gray-500 dark:text-gray-400 break-words">{error}</p>
+    if (renderError) return page(renderError(error));
+    return page(
+      <div role="alert" className="flex min-h-[calc(var(--s)+4rem)] max-w-2xl flex-col justify-end">
+        <p className="verdict">{t("Failed to load")} {accountsLabel}</p>
+        <p className="mt-2 [overflow-wrap:anywhere]">{error}</p>
       </div>
     );
   }
 
   if (accounts.length === 0) {
-    return (
-      <div className="text-center py-6 min-[720px]:py-16 [@media(max-height:36rem)]:py-2">
-        <div className="h-16 w-16 rounded-2xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-4">
-          <svg className="size-8 text-gray-500 dark:text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-            <circle cx="12" cy="8" r="4" />
-            <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
-          </svg>
-        </div>
-        <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 mb-2">
-          {t("No accounts configured")}
-        </h2>
-        <p className="mx-auto mb-5 max-w-sm text-balance text-sm text-gray-500 dark:text-gray-400">{t(emptyHint)}</p>
-        <button
-          onClick={onAdd}
-          className="px-6 py-3 text-sm font-medium rounded-lg bg-gray-900 hover:bg-gray-800 dark:bg-gray-100 dark:hover:bg-gray-200 text-white dark:text-gray-900 transition-colors"
-        >
-          {t("Add Account")}
+    return page(
+      <div className="flex min-h-[calc(var(--s)+10.5rem)] flex-col items-start justify-end [@media(max-height:36rem)]:min-h-[calc(var(--s)+4rem)]">
+        <h2 className="text-5xl font-extrabold tracking-[-0.022em]">{t("No accounts yet")}</h2>
+        <p className="mb-5 mt-3 max-w-lg text-pretty">{t("Sign in to each of your accounts once. The logins stay on this computer, and after that you switch between them here.")}</p>
+        <span className="sr-only">{t(emptyHint)}</span>
+        <button onClick={onAdd} className="btn btn-solid min-h-12 px-7 text-base">
+          <Icon name="plus" />{t("Add account")}
         </button>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
+    <div className="flex min-h-[calc(100dvh-3rem)] flex-col">
+    {isActiveVisible && (
+      <section className="contents" aria-label={t("Active Account")}>{renderCard(activeAccount, false, suggestion, wait)}</section>
+    )}
+    {page(<>
       {normalizedQuery && !isActiveVisible && visibleOtherAccounts.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-gray-300 px-6 py-12 text-center dark:border-gray-700">
-          <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
-            {t("No matching accounts")}
-          </h2>
+        <div className="py-10">
+          <h2 className="text-lg font-semibold">{t("No matching accounts")}</h2>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             {t("Try a different account name or email address.")}
           </p>
@@ -231,7 +321,7 @@ export function AccountList<T extends ListedAccount>({
 
       {searchQuery !== null && (
         <div className="relative w-full">
-          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-400 dark:text-gray-500">
+          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-500 dark:text-gray-400">
             <svg
               className="h-4 w-4"
               viewBox="0 0 24 24"
@@ -251,7 +341,7 @@ export function AccountList<T extends ListedAccount>({
             placeholder={t("Search accounts by name or email")}
             aria-label={t("Search accounts")}
             autoFocus
-            className="w-full rounded-xl border border-gray-300 bg-white py-2.5 pl-10 pr-10 text-sm text-gray-900 shadow-sm transition-colors placeholder:text-gray-400 focus:border-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-200 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500 dark:focus:border-gray-600 dark:focus:ring-gray-800"
+            className="w-full mt-2 rounded-lg border border-gray-300 bg-white py-2.5 pl-10 pr-10 text-sm text-gray-900 transition-colors placeholder:text-gray-400 focus:border-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-200 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500 dark:focus:border-gray-600 dark:focus:ring-gray-800"
           />
           {searchQuery.length > 0 && (
             <button
@@ -275,27 +365,16 @@ export function AccountList<T extends ListedAccount>({
         </div>
       )}
 
-      {isActiveVisible && (
+      {(visibleOtherAccounts.length > 0 || !normalizedQuery) && (
         <section>
-          <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-4">
-            {t("Active Account")}
-          </h2>
-          {renderCard(activeAccount)}
-        </section>
-      )}
-
-      {visibleOtherAccounts.length > 0 && (
-        <section>
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <h2 className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-              {activeAccount ? t("Other Accounts") : t("Accounts")} ({
-                normalizedQuery
-                  ? `${visibleOtherAccounts.length}${t(" of ")}${otherAccounts.length}`
-                  : otherAccounts.length
-              })
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-4">
+            <h2 className="whitespace-nowrap text-lg font-semibold">
+              {activeAccount ? t("Other accounts") : t("Accounts")}
+              {normalizedQuery && ` (${visibleOtherAccounts.length}${t(" of ")}${otherAccounts.length})`}
             </h2>
-            <div className="flex min-w-0 max-w-full items-center gap-2">
-              <label htmlFor="other-accounts-sort" className="text-xs text-gray-500 dark:text-gray-400">
+            <div className="flex min-w-0 max-w-full items-center gap-1">
+              {otherAccounts.length > 1 && <>
+              <label htmlFor="other-accounts-sort" className="sr-only text-xs text-gray-500 dark:text-gray-400">
                 {t("Sort")}
               </label>
               <Select
@@ -304,8 +383,9 @@ export function AccountList<T extends ListedAccount>({
                 onChange={(e) =>
                   onSortChange(e.target.value as AccountSort)
                 }
-                className="font-sans text-xs sm:text-sm font-medium py-2 rounded-xl border border-gray-300 dark:border-gray-700 bg-gradient-to-b from-white to-gray-50 dark:from-gray-900 dark:to-gray-800 text-gray-700 dark:text-gray-200 shadow-sm hover:border-gray-400 dark:hover:border-gray-600 hover:shadow focus:outline-none focus:ring-2 focus:ring-gray-300 dark:focus:ring-gray-600 focus:border-gray-400 dark:focus:border-gray-600 transition-all"
+                className="h-9 [field-sizing:content] rounded-lg bg-transparent text-sm text-gray-700 hover:bg-gray-200 dark:text-gray-200 dark:hover:bg-gray-800 dark:[&>option]:bg-gray-800"
               >
+                <option value="best_first">{t("Most left first")}</option>
                 <option value="deadline_asc">{t("Reset: earliest to latest")}</option>
                 <option value="deadline_desc">{t("Reset: latest to earliest")}</option>
                 <option value="remaining_desc">
@@ -325,15 +405,21 @@ export function AccountList<T extends ListedAccount>({
                   </>
                 )}
               </Select>
+              </>}
+              {toolbar}
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div ref={list} data-across={visibleOtherAccounts.length >= 4 ? "2x2" : visibleOtherAccounts.length} data-many={visibleOtherAccounts.length > 4 || undefined} className="account-list relative mt-1.5 grid gap-2 -mx-2 [@media(min-height:1000px)]:gap-3">
             {visibleOtherAccounts.map((account) => (
-              <Fragment key={account.id}>{renderCard(account)}</Fragment>
+              <Fragment key={account.id}>{renderCard(account, account === suggestion && !isSaidAbove)}</Fragment>
             ))}
           </div>
+          {otherAccounts.length === 0 && (
+            <p className="py-6 text-gray-600 dark:text-gray-300">{t("Add a second account to have somewhere to go when this one runs out.")}</p>
+          )}
         </section>
       )}
+    </>)}
     </div>
   );
 }
