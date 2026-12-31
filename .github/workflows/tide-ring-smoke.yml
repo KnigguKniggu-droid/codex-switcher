@@ -1,0 +1,44 @@
+name: Tide Ring installer smoke test
+
+# Installs a release on a clean Windows machine, starts the app and photographs the screen.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+permissions:
+  contents: write # drafts are visible only with write access
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Install and start
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY
+          $want = (Get-Content SHA256SUMS.txt).Split(' ')[0]
+          $setup = Get-Item codex-switcher-tide-ring-setup.exe
+          if ((Get-FileHash $setup).Hash -ne $want) { throw 'checksum differs' }
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Codex Switcher" -Filter codex-switcher.exe
+          Start-Process $exe.FullName; Start-Sleep 15
+          Start-Process $exe.FullName; Start-Sleep 5
+          $running = @(Get-Process codex-switcher)
+          "running copies after two starts: $($running.Count), window: $($running[0].MainWindowTitle)"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $size = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object Drawing.Bitmap $size.Width, $size.Height
+          [Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$PWD\screen.png")
+          if ($running.Count -ne 1) { throw 'expected one running copy' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen
+          path: screen.png
