@@ -1,6 +1,6 @@
 # Codex Switcher, Tide Ring edition
 
-A redesign of [Lampese/codex-switcher](https://github.com/Lampese/codex-switcher) by Kartikeya Lathi, built with Claude Code. The original app and its backend are the work of Lampese and contributors. This fork adds a new interface and four fixes on top of commit `a6c1841`.
+A redesign of [Lampese/codex-switcher](https://github.com/Lampese/codex-switcher) by Kartikeya Lathi, built with Claude Code. The original app and its backend are the work of Lampese and contributors. This fork adds a new interface and the fixes below on top of commit `a6c1841`.
 
 | Before | After |
 |---|---|
@@ -29,6 +29,16 @@ Both pictures show the same made-up accounts.
 | Starting the app twice ran two copies on the same logins. | A second start brings the first window back. |
 | A one-click switch could close Codex in the middle of a task. | The app counts unfinished tasks first and asks. |
 | On Windows, Codex hidden in the tray kept running, so the switch was blocked. | Codex is asked to end its session first. Based on [#261](https://github.com/Lampese/codex-switcher/pull/261) by SaifAshrafHelmy. |
+| After a lost reply, a single-use refresh token was sent up to three times, which can get a login revoked. | It is sent once. Only a connection that never opened is retried. Same idea as [#224](https://github.com/Lampese/codex-switcher/pull/224). |
+| One bad entry in a text import threw away the logins already restored, after their old tokens were used up. | What worked is saved first, then the failures are listed. |
+| The local web dashboard gave every login to any program or user that could reach it on the same PC. | It always asks for a token and makes one if none is set. |
+| A removed login stayed in the backup file. Copied logins stayed in clipboard history. | Both are cleaned up or kept out. |
+| The switch dialog could close by itself before its options were used, and chats marked to continue could be lost. | It opens only when there is something to decide, and never closes by itself. |
+| New usage numbers could move another account under the pointer just before a click. | The list holds still under the pointer. |
+
+These came from a review of the code and from tests that try to break switching. They were not tested as attacks on real accounts.
+
+**Known and still open:** Tauri 2.10.3 has a published advisory (GHSA-7gmj-67g7-phm9). We found no way to reach it here, and the update needs a check against the bundled `tray-icon` patch. Old v1 backup files use a password that is in the public source, so delete them.
 
 This copy does not look for official updates by itself, because they would replace these changes.
 
@@ -40,6 +50,7 @@ This copy does not look for official updates by itself, because they would repla
 pnpm install && pnpm build
 export PLAYWRIGHT_ROOT=/path/to/a/folder/with/playwright-core/and/axe-core
 node design/checks/check.mjs dist out      # interface and accessibility
+node design/checks/switching.mjs dist out  # nothing moves or closes before a click
 node design/checks/contrast.mjs dist       # text contrast over the picture
 node design/checks/motion.mjs dist out     # smoothness of a switch
 ```
