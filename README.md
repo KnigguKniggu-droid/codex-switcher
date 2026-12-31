@@ -1,3 +1,55 @@
+# Codex Switcher, Tide Ring edition
+
+A redesign of [Lampese/codex-switcher](https://github.com/Lampese/codex-switcher) by Kartikeya Lathi, built with Claude Code. The original app and its backend are the work of Lampese and contributors. This fork adds a new interface and four fixes on top of commit `a6c1841`.
+
+| Before | After |
+|---|---|
+| ![The original interface](docs/images/before.webp) | ![The redesigned interface](docs/images/after.webp) |
+
+Both pictures show the same made-up accounts.
+
+## What changed in the interface
+
+- **The ring is the usage meter.** A Blender scene drawn live in WebGL2, with real depth: the view shifts with the pointer, and the water and stones react to the light.
+- **Preview before you switch.** Point at a Switch button and the ring shows what that account has left.
+- **A plain answer first.** "Almost out", "Enough for now", which account to go to, and when the limit runs out at the current pace.
+- **Accounts as tiles,** with Ctrl+1 to Ctrl+9 to switch.
+- **One color family.** The scene stays the same. Only rings, bars and numbers change when little is left.
+- New dialogs, menus, tray popup and usage page, in all seven languages.
+
+| Pointing at Switch | Nothing left | Switch dialog |
+|---|---|---|
+| ![The ring previews another account](docs/images/preview-on-hover.webp) | ![A light circles the empty ring](docs/images/empty.webp) | ![The switch dialog](docs/images/switch-dialog.webp) |
+
+## What we found and fixed
+
+| Problem | Fix |
+|---|---|
+| The same login could be saved twice. The two cards share limits and overwrite each other's tokens. | Adding it again is refused and names the account that already has it. |
+| Starting the app twice ran two copies on the same logins. | A second start brings the first window back. |
+| A one-click switch could close Codex in the middle of a task. | The app counts unfinished tasks first and asks. |
+| On Windows, Codex hidden in the tray kept running, so the switch was blocked. | Codex is asked to end its session first. Based on [#261](https://github.com/Lampese/codex-switcher/pull/261) by SaifAshrafHelmy. |
+
+This copy does not look for official updates by itself, because they would replace these changes.
+
+## Checks
+
+`pnpm test` runs the unit tests. The interface checks in [`design/checks`](design/checks) run the built app in Chrome with made-up accounts:
+
+```sh
+pnpm install && pnpm build
+export PLAYWRIGHT_ROOT=/path/to/a/folder/with/playwright-core/and/axe-core
+node design/checks/check.mjs dist out      # interface and accessibility
+node design/checks/contrast.mjs dist       # text contrast over the picture
+node design/checks/motion.mjs dist out     # smoothness of a switch
+```
+
+The scene is built by the scripts in [`design/art`](design/art) (Blender 5.3).
+
+---
+
+The original README follows.
+
 # Reminder: perhaps you no longer need this software
 
 <img width="1015" height="244" alt="image" src="https://github.com/user-attachments/assets/3770389e-b2db-4b68-af1e-7bf4a5ff5ced" />

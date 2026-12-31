@@ -21,3 +21,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Written by design/checks/contrast.mjs
+design/checks/_c.mjs
