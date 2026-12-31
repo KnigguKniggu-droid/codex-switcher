@@ -2,6 +2,8 @@
 
 A redesign of [Lampese/codex-switcher](https://github.com/Lampese/codex-switcher) by Kartikeya Lathi, built with Claude Code. The original app and its backend are the work of Lampese and contributors. This fork adds a new interface and the fixes below on top of commit `a6c1841`.
 
+**[Download for Windows](https://github.com/KnigguKniggu-droid/codex-switcher/releases/latest)** (not code signed, so Windows may ask before it runs)
+
 | Before | After |
 |---|---|
 | ![The original interface](docs/images/before.webp) | ![The redesigned interface](docs/images/after.webp) |
