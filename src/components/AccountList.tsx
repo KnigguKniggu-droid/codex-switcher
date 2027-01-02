@@ -337,6 +337,12 @@ export function AccountList<T extends ListedAccount>({
     {isActiveVisible && (
       <section className="contents" aria-label={t("Active Account")}>{renderCard(activeAccount, false, suggestion, wait)}</section>
     )}
+    {!activeAccount && !normalizedQuery && (
+      <div className="flex min-h-[calc(var(--s)-3rem)] flex-col justify-end px-4 pb-1 sm:px-6">
+        <h2 className="verdict">{t("No account in use")}</h2>
+        <p className="mt-1.5">{t("Switch to one of the accounts below to use it.")}</p>
+      </div>
+    )}
     {page(<>
       {normalizedQuery && !isActiveVisible && visibleOtherAccounts.length === 0 && (
         <div className="py-10">

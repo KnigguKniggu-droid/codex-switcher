@@ -429,6 +429,9 @@ function App() {
       setDeleteConfirmId(null);
     } catch (err) {
       console.error("Failed to delete account:", err);
+      setDeleteConfirmId(null);
+      showWarmupToast(t("Could not remove the account: {0}", formatWarmupError(err)), true);
+      void loadAccounts(true);
     }
   };
 
@@ -727,12 +730,17 @@ function App() {
       setForceCloseConfirmOpen(false);
       if (accountId && offerSwitchLogin(accountId, err, reopenAfterLogin)) return;
       // The switch failed, but Codex was open before and should be again
+      let reopenError = "";
       if (reopenAfterLogin && !reopened) {
-        await invokeBackend("reopen_closed_codex_desktop", desktopReopenArgs(reopenAfterLogin)).catch(() => undefined);
+        try {
+          await invokeBackend("reopen_closed_codex_desktop", desktopReopenArgs(reopenAfterLogin));
+        } catch (reopenErr) {
+          reopenError = `\n${t("Codex closed{0}, but reopening failed: {1}", "", formatWarmupError(reopenErr))}`;
+        }
       }
       console.error("Failed to close Codex and switch account:", err);
       showWarmupToast(closeStarted
-        ? t("Switch failed after closing Codex: {0}", formatWarmupError(err))
+        ? t("Switch failed after closing Codex: {0}", formatWarmupError(err)) + reopenError
         : t("Could not check running conversations, so Codex was left open and the account was not switched: {0}", formatWarmupError(err)), true);
     } finally {
       setPendingSwitchAccountId(null);
@@ -1100,6 +1108,20 @@ function App() {
       setIsImportingSlim(true);
       setConfigModalError(null);
       const summary = await importAccountsSlimText(configPayload);
+      if (summary.failures.length > 0) {
+        // The dialog stays open with the reasons. Trying again skips the accounts that are saved now.
+        if (request === configRequest.current) {
+          setConfigModalError([
+            ...summary.failures,
+            t("Slim import needs network access to refresh ChatGPT tokens. You can use Full encrypted file import when offline."),
+          ].join("\n"));
+        }
+        showWarmupToast(
+          t("Imported {0}, skipped {1}, failed {2} (total {3})", summary.imported_count, summary.skipped_count, summary.failures.length, summary.total_in_payload),
+          true
+        );
+        return;
+      }
       if (request === configRequest.current) closeConfigModal();
       showWarmupToast(
         t("Imported {0}, skipped {1} (total {2})", summary.imported_count, summary.skipped_count, summary.total_in_payload)
@@ -1419,7 +1441,9 @@ function App() {
   };
   const activeTightest = preview ?? tightestWindow(activeUsage);
   // Before the first account or reading there is nothing to measure: the ring is whole
-  const isBlank = isAntigravity ? !antigravity.quota : activeProvider === "codex" && !loading && accounts.length === 0;
+  const isBlank = isAntigravity ? !antigravity.quota
+    : activeExternalProvider ? !providerState.loading && providerState.accounts.length > 0 && !activeAccountId
+    : !loading && !activeAccountId;
   const activeLeft = isBlank ? 100 : activeTightest && remaining(activeTightest.used);
 
   const shownTone = usageTone(preview ? shownAccount?.usage : activeUsage);
@@ -1790,7 +1814,7 @@ function App() {
           }`}
         >
           <Icon name={warmupToast?.isError ? "close" : "check"} />
-          <span>{warmupToast ? warmupToast.message : t("Usage refreshed successfully")}</span>
+          <span className="whitespace-pre-line">{warmupToast ? warmupToast.message : t("Usage refreshed successfully")}</span>
           {warmupToast?.backTo && (
             <button
               className="btn btn-white shrink-0"
@@ -1999,7 +2023,7 @@ function App() {
                 className="block w-full h-[clamp(5rem,25dvh,12rem)] resize-none px-4 py-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm text-gray-800 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:border-gray-400 dark:focus:border-gray-500 focus:ring-1 focus:ring-gray-400 dark:focus:ring-gray-500 font-mono"
               />
               {configModalError && (
-                <div ref={configAlert} role="alert" className="p-2 [overflow-wrap:anywhere] bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-700 rounded-lg text-red-600 dark:text-red-300 text-sm">
+                <div ref={configAlert} role="alert" className="p-2 whitespace-pre-line [overflow-wrap:anywhere] bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-700 rounded-lg text-red-600 dark:text-red-300 text-sm">
                   {configModalError}
                 </div>
               )}
