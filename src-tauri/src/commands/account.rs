@@ -362,17 +362,11 @@ pub async fn import_accounts_slim_text(payload: String) -> Result<ImportAccounts
 
     // Save what worked before reporting what did not: those tokens exist only here now.
     let summary = merge_accounts_store(imported).map_err(|e| e.to_string())?;
-    if !failures.is_empty() {
-        return Err(format!(
-            "Imported {} of {total_in_payload} accounts. These failed:\n{}\nHint: Slim import needs network access to refresh ChatGPT tokens. You can use Full encrypted file import when offline.",
-            summary.imported_count,
-            failures.join("\n")
-        ));
-    }
     Ok(ImportAccountsSummary {
         total_in_payload,
         imported_count: summary.imported_count,
-        skipped_count: total_in_payload.saturating_sub(summary.imported_count),
+        skipped_count: total_in_payload.saturating_sub(summary.imported_count + failures.len()),
+        failures,
     })
 }
 
@@ -829,6 +823,7 @@ fn merge_accounts_store(imported: AccountsStore) -> anyhow::Result<ImportAccount
             total_in_payload,
             imported_count,
             skipped_count: total_in_payload.saturating_sub(imported_count),
+            failures: Vec::new(),
         })
     })
 }
@@ -1188,11 +1183,33 @@ mod full_backup_tests {
         };
         add("kept", "kept-key");
         let gone = add("gone", "removed-key");
+        crate::auth::storage::mutate_accounts(|store| {
+            store.active_account_id = Some(gone.clone());
+            Ok(())
+        })
+        .unwrap();
         remove_account(&gone).unwrap();
+        // Codex is still signed in to it, so the kept one must not count as in use
+        assert_eq!(load_accounts().unwrap().active_account_id, None);
         for file in ["accounts.json", "accounts.json.bak"] {
             let text = std::fs::read_to_string(crate::auth::get_config_dir().unwrap().join(file)).unwrap();
             assert!(text.contains("kept-key") && !text.contains("removed-key"), "{file}");
         }
+    }
+
+    #[test]
+    fn a_login_stays_listed_when_the_backup_cannot_be_cleaned() {
+        let _home = TestHome::new();
+        let account = StoredAccount::new_api_key("kept".into(), "kept-key".into());
+        let id = add_account(account).unwrap().id;
+        // A folder in its place cannot be replaced by a file
+        let backup = crate::auth::get_config_dir()
+            .unwrap()
+            .join("accounts.json.bak");
+        let _ = std::fs::remove_file(&backup);
+        std::fs::create_dir(&backup).unwrap();
+        assert!(remove_account(&id).is_err());
+        assert_eq!(load_accounts().unwrap().accounts.len(), 1);
     }
 
     #[tokio::test]
