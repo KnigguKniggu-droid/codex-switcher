@@ -106,15 +106,19 @@ pub fn run_lan_server(host: &str, port: u16, token: Option<String>) -> anyhow::R
         .next()
         .context("No address for Web host")?;
     // Other users and containers on this PC can reach loopback too, and this server hands out logins.
-    let token = token.unwrap_or_else(|| {
+    // Listening to the network still takes a token the user chose.
+    let token = token.or_else(|| {
+        if !address.ip().is_loopback() {
+            return None;
+        }
         use base64::Engine as _;
         let mut bytes = [0u8; 32];
         rand::RngCore::fill_bytes(&mut rand::rng(), &mut bytes);
         let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
         println!("Dashboard token for this run: {token}");
-        token
+        Some(token)
     });
-    let access = WebAccess::new(address.ip(), Some(&token))?;
+    let access = WebAccess::new(address.ip(), token.as_deref())?;
     drop(token);
     let dist_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")

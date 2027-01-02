@@ -433,7 +433,7 @@
   "Reading...": "Consultando…",
   "Reasoning": "Razonamiento",
   "Recover accounts": "Recuperar cuentas",
-  "Recovery checks run for up to two minutes. Queued messages may still start afterward.": "La comprobación de la recuperación dura hasta dos minutos. Los mensajes en cola pueden empezar a procesarse después.",
+  "Recovery checks usually take up to two minutes, and longer for very long chats. Queued messages may still start afterward.": "La comprobación de la recuperación suele durar hasta dos minutos, y más en chats muy largos. Los mensajes en cola pueden empezar a procesarse después.",
   "Recovery progress": "Progreso de recuperación",
   "Redo": "Rehacer",
   "Refresh all usage": "Actualizar el uso de todas las cuentas",

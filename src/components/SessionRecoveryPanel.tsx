@@ -40,7 +40,7 @@ export function SessionRecoveryPanel({ state, onDismiss }: {
               ? t("Checking {0} of {1} conversations…", state.progress.completed + 1, state.progress.total)
               : t("{0} of {1} conversations checked…", state.progress.completed, state.progress.total)}</p>
             <progress aria-label={t("Recovery progress")} value={state.progress.completed} max={Math.max(1, state.progress.total)} className="mt-2 h-2 w-full" />
-            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{t("Recovery checks run for up to two minutes. Queued messages may still start afterward.")}</p>
+            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{t("Recovery checks usually take up to two minutes, and longer for very long chats. Queued messages may still start afterward.")}</p>
           </>
         )}
         {state.status === "error" && <p className="text-red-600 dark:text-red-300">{state.message}</p>}

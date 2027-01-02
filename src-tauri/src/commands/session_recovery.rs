@@ -16,6 +16,12 @@ mod goal_helper_tree;
 const ACTIVE_WINDOW_SECS: u64 = 24 * 60 * 60;
 const MAX_SESSIONS: usize = 32;
 const RECOVERY_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Codex reads the whole log before a reopened chat starts its queue. A 500 MB
+/// chat took 61 seconds, so long logs get extra time on top of the usual minute.
+fn extra_load_seconds(rollout: &Path) -> u64 {
+    fs::metadata(rollout).map_or(0, |log| (log.len() / 4_000_000).min(180))
+}
 const CONTINUE_PROMPT: &str = "Continue the previous task.";
 
 #[derive(Debug, Clone)]
@@ -203,6 +209,7 @@ async fn resume_pending_sessions(
         });
     }
     let home = crate::auth::get_codex_home().map_err(|error| error.to_string())?;
+    let extra = sessions.iter().map(|s| extra_load_seconds(&s.path)).sum();
     Ok(recover_sessions(
         sessions,
         goals,
@@ -210,7 +217,7 @@ async fn resume_pending_sessions(
         &codex_binary(),
         open_desktop_thread,
         on_progress,
-        RECOVERY_BUDGET,
+        RECOVERY_BUDGET + std::time::Duration::from_secs(extra),
     )
     .await)
 }
@@ -278,7 +285,8 @@ where
                 if let Some(goal) = goal {
                     resume_goal_session(&session, goal, &open_thread).await
                 } else {
-                    resume_session(&session, home, binary, &open_thread, 60)
+                    let wait = 60 + extra_load_seconds(&session.path);
+                    resume_session(&session, home, binary, &open_thread, wait)
                         .await
                         .map(|()| RecoveryConfirmation::Started)
                 }
@@ -1289,7 +1297,9 @@ mod tests {
         use super::has_unfinished_task;
         use std::fs;
         let path = std::env::temp_dir().join(format!("unfinished-{}.jsonl", uuid::Uuid::new_v4()));
-        let line = |kind: &str| format!("{{\"type\":\"event_msg\",\"payload\":{{\"type\":\"{kind}\"}}}}\n");
+        let line = |kind: &str| {
+            format!("{{\"type\":\"event_msg\",\"payload\":{{\"type\":\"{kind}\"}}}}\n")
+        };
         let filler = format!("{{\"text\":\"{}\"}}\n", "x".repeat(3 * 1024 * 1024));
         for (events, unfinished) in [
             (vec![], false),
@@ -1303,7 +1313,11 @@ mod tests {
             fs::write(&path, &log).unwrap();
             assert_eq!(has_unfinished_task(&path), unfinished, "{events:?}");
             fs::write(&path, log + &filler).unwrap();
-            assert_eq!(has_unfinished_task(&path), unfinished, "{events:?} far from the end");
+            assert_eq!(
+                has_unfinished_task(&path),
+                unfinished,
+                "{events:?} far from the end"
+            );
         }
         #[cfg(windows)]
         {
@@ -2702,5 +2716,18 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    #[test]
+    fn long_chats_get_more_time_to_load() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rollout.jsonl");
+        let log = std::fs::File::create(&path).unwrap();
+        assert_eq!(super::extra_load_seconds(&path), 0);
+        log.set_len(500_000_000).unwrap();
+        assert_eq!(super::extra_load_seconds(&path), 125);
+        log.set_len(5_000_000_000).unwrap();
+        assert_eq!(super::extra_load_seconds(&path), 180);
+        assert_eq!(super::extra_load_seconds(&directory.path().join("gone")), 0);
     }
 }
