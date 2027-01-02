@@ -433,7 +433,7 @@
   "Reading...": "Okunuyor…",
   "Reasoning": "Akıl yürütme",
   "Recover accounts": "Hesapları kurtar",
-  "Recovery checks usually take up to two minutes, and longer for very long chats. Queued messages may still start afterward.": "Kurtarma kontrolleri genellikle en fazla iki dakika sürer, çok uzun sohbetlerde daha uzun sürer. Kuyruktaki mesajlar daha sonra da işleme alınabilir.",
+  "Recovery checks can take a few minutes while Codex starts up. Queued messages may still start afterward.": "Codex başlatılırken kurtarma kontrolleri birkaç dakika sürebilir. Kuyruktaki mesajlar daha sonra da işleme alınabilir.",
   "Recovery progress": "Kurtarma ilerlemesi",
   "Redo": "Yinele",
   "Refresh all usage": "Tüm kullanımları yenile",

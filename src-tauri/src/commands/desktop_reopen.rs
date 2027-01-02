@@ -316,13 +316,17 @@ pub(super) fn remember_closed_desktops(
     Some(token)
 }
 
+/// Long enough for a switch on an overloaded PC, where one took 3.5 minutes.
+/// Codex stays closed when this runs out.
+const REOPEN_WINDOW: Duration = Duration::from_secs(600);
+
 fn take_desktops(
     pending: &mut Option<ReopenTicket>,
     token: &str,
 ) -> Result<Vec<CapturedDesktop>, String> {
-    let valid = pending.as_ref().is_some_and(|ticket| {
-        ticket.token == token && ticket.created_at.elapsed() < Duration::from_secs(120)
-    });
+    let valid = pending
+        .as_ref()
+        .is_some_and(|ticket| ticket.token == token && ticket.created_at.elapsed() < REOPEN_WINDOW);
     if !valid {
         return Err("The desktop reopen request expired or is no longer available".into());
     }
@@ -657,7 +661,7 @@ mod tests {
         assert!(take_desktops(&mut ticket, "token").is_err());
         let mut expired = Some(ReopenTicket {
             token: "expired".into(),
-            created_at: Instant::now() - Duration::from_secs(121),
+            created_at: Instant::now() - REOPEN_WINDOW,
             desktops: vec![CapturedDesktop::new(
                 1,
                 DesktopTarget::WindowsExecutable("C:\\Codex.exe".into()),

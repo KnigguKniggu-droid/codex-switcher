@@ -433,7 +433,7 @@
   "Reading...": "Consultando…",
   "Reasoning": "Razonamiento",
   "Recover accounts": "Recuperar cuentas",
-  "Recovery checks usually take up to two minutes, and longer for very long chats. Queued messages may still start afterward.": "La comprobación de la recuperación suele durar hasta dos minutos, y más en chats muy largos. Los mensajes en cola pueden empezar a procesarse después.",
+  "Recovery checks can take a few minutes while Codex starts up. Queued messages may still start afterward.": "La comprobación de la recuperación puede tardar unos minutos mientras Codex se inicia. Los mensajes en cola pueden empezar a procesarse después.",
   "Recovery progress": "Progreso de recuperación",
   "Redo": "Rehacer",
   "Refresh all usage": "Actualizar el uso de todas las cuentas",

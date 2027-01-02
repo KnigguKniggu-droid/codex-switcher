@@ -433,7 +433,7 @@
   "Reading...": "조회 중…",
   "Reasoning": "추론",
   "Recover accounts": "계정 복원",
-  "Recovery checks usually take up to two minutes, and longer for very long chats. Queued messages may still start afterward.": "복구 확인은 보통 최대 2분 동안 진행되며, 매우 긴 채팅은 더 오래 걸립니다. 이후에도 대기 중인 메시지 처리가 시작될 수 있습니다.",
+  "Recovery checks can take a few minutes while Codex starts up. Queued messages may still start afterward.": "Codex가 시작되는 동안 복구 확인에 몇 분이 걸릴 수 있습니다. 이후에도 대기 중인 메시지 처리가 시작될 수 있습니다.",
   "Recovery progress": "복구 진행 상황",
   "Redo": "다시 실행",
   "Refresh all usage": "모든 사용량 새로고침",

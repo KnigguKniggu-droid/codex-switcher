@@ -133,7 +133,9 @@
     .account-list[data-across="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .account-list:not([data-across="1"]) {
       .slab { position: relative; padding: 0.875rem 1rem; }
-      .row-grid { height: 100%; align-content: space-between; }
+      .row-grid:last-child { height: 100%; align-content: space-between; }
+      /* Open statistics follow the row: the card grows, its neighbours do not */
+      &:has(.row-grid:not(:last-child)) { align-items: start; }
       .row-grid:has([role="status"]) { align-content: start; }
       .row-id { padding-right: 2.25rem; }
       .row-more { position: absolute; top: 0.5rem; right: 0.5rem; flex-direction: column-reverse; }

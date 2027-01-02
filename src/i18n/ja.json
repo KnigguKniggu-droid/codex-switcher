@@ -433,7 +433,7 @@
   "Reading...": "取得中…",
   "Reasoning": "推論",
   "Recover accounts": "アカウントを復元",
-  "Recovery checks usually take up to two minutes, and longer for very long chats. Queued messages may still start afterward.": "復旧状況の確認は通常最長 2 分間ですが、非常に長いチャットではさらに時間がかかります。その後も待機中のメッセージの処理が始まることがあります。",
+  "Recovery checks can take a few minutes while Codex starts up. Queued messages may still start afterward.": "Codex の起動中は、復旧状況の確認に数分かかることがあります。その後も待機中のメッセージの処理が始まることがあります。",
   "Recovery progress": "復旧の進行状況",
   "Redo": "やり直す",
   "Refresh all usage": "すべての使用量を更新",

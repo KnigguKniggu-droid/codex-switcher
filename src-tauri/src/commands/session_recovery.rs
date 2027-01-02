@@ -15,12 +15,13 @@ mod goal_helper_tree;
 
 const ACTIVE_WINDOW_SECS: u64 = 24 * 60 * 60;
 const MAX_SESSIONS: usize = 32;
-const RECOVERY_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
+/// A reopened chat starts its queue only after Codex has restarted and its MCP
+/// servers are up. That took 61 and 95 seconds on a PC with six of them.
+const TURN_WAIT_SECS: u64 = 180;
 
-/// Codex reads the whole log before a reopened chat starts its queue. A 500 MB
-/// chat took 61 seconds, so long logs get extra time on top of the usual minute.
-fn extra_load_seconds(rollout: &Path) -> u64 {
-    fs::metadata(rollout).map_or(0, |log| (log.len() / 4_000_000).min(180))
+/// One stuck chat must leave time for the others, within ten minutes in total.
+fn recovery_budget(chats: usize) -> std::time::Duration {
+    std::time::Duration::from_secs((TURN_WAIT_SECS + 60 * chats as u64).min(600))
 }
 const CONTINUE_PROMPT: &str = "Continue the previous task.";
 
@@ -209,7 +210,7 @@ async fn resume_pending_sessions(
         });
     }
     let home = crate::auth::get_codex_home().map_err(|error| error.to_string())?;
-    let extra = sessions.iter().map(|s| extra_load_seconds(&s.path)).sum();
+    let budget = recovery_budget(sessions.len());
     Ok(recover_sessions(
         sessions,
         goals,
@@ -217,7 +218,7 @@ async fn resume_pending_sessions(
         &codex_binary(),
         open_desktop_thread,
         on_progress,
-        RECOVERY_BUDGET + std::time::Duration::from_secs(extra),
+        budget,
     )
     .await)
 }
@@ -285,8 +286,7 @@ where
                 if let Some(goal) = goal {
                     resume_goal_session(&session, goal, &open_thread).await
                 } else {
-                    let wait = 60 + extra_load_seconds(&session.path);
-                    resume_session(&session, home, binary, &open_thread, wait)
+                    resume_session(&session, home, binary, &open_thread, TURN_WAIT_SECS)
                         .await
                         .map(|()| RecoveryConfirmation::Started)
                 }
@@ -2719,15 +2719,10 @@ mod tests {
     }
 
     #[test]
-    fn long_chats_get_more_time_to_load() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("rollout.jsonl");
-        let log = std::fs::File::create(&path).unwrap();
-        assert_eq!(super::extra_load_seconds(&path), 0);
-        log.set_len(500_000_000).unwrap();
-        assert_eq!(super::extra_load_seconds(&path), 125);
-        log.set_len(5_000_000_000).unwrap();
-        assert_eq!(super::extra_load_seconds(&path), 180);
-        assert_eq!(super::extra_load_seconds(&directory.path().join("gone")), 0);
+    fn a_stuck_chat_leaves_time_for_the_others() {
+        for chats in [1, 2, 5] {
+            assert!(super::recovery_budget(chats).as_secs() >= super::TURN_WAIT_SECS + 60);
+        }
+        assert_eq!(super::recovery_budget(super::MAX_SESSIONS).as_secs(), 600);
     }
 }

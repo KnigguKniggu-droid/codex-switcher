@@ -435,7 +435,7 @@
   "Reading...": "读取中…",
   "Reasoning": "推理",
   "Recover accounts": "恢复账号",
-  "Recovery checks usually take up to two minutes, and longer for very long chats. Queued messages may still start afterward.": "恢复检查通常最多持续两分钟，超长对话需要更久。排队中的消息仍可能在之后启动。",
+  "Recovery checks can take a few minutes while Codex starts up. Queued messages may still start afterward.": "Codex 启动期间，恢复检查可能需要几分钟。排队中的消息仍可能在之后启动。",
   "Recovery progress": "恢复进度",
   "Redo": "重做",
   "Refresh all usage": "刷新所有账号的用量",
